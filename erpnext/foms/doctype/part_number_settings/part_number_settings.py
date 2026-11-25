@@ -157,8 +157,9 @@ class PartNumberSettings(Document):
 
 			item = d.code.strip()
 			current_part_number = frappe.db.get_value("Item", item, "material_number")
-			if current_part_number != d.part_number:
-				frappe.db.set_value("Item", item, "material_number", d.part_number)
+			new_part_number = cstr(d.part_number) if d.part_number else ""
+			if cstr(current_part_number) != new_part_number:
+				frappe.db.set_value("Item", item, "material_number", new_part_number)
 
 			if d.material_group and d.part_number:
 				highest_by_group[d.material_group] = max(
