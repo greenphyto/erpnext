@@ -17,7 +17,12 @@ class Request(Document):
 		self.calculate_weight()
 		self.validate_date()
 		self.validate_lead_time()
+		self.set_part_number_group()
 		self.export_salad_items()
+
+	def set_part_number_group(self):
+		for d in self.get("items"):
+			d.part_number_group = get_part_number_group(d.item_code, d.uom, self.proposed_customer)
 
 	def on_cancel(self):
 		self.detect_work_order_exists()
@@ -99,6 +104,33 @@ class Request(Document):
 				frappe.throw(_("Work Order {0} already exists for this request. Please cancel the work order before cancelling this request.").format(frappe.utils.get_link_to_form("Work Order", d.name)))
 			else:
 				frappe.throw(_("Work Order {0} for this request already in progress. Please resolve manually before cancel this request").format(frappe.utils.get_link_to_form("Work Order", d.name)))
+
+@frappe.whitelist()
+def get_part_number_group(item_code, uom=None, customer=None):
+	if not item_code:
+		return None
+
+	rows = frappe.get_all(
+		"Packaging List Available",
+		filters={"parent": item_code, "parentfield": "packaging"},
+		fields=["packaging", "customer", "default", "part_number_group"],
+		order_by="idx asc",
+	)
+
+	if uom:
+		for match in (
+			lambda r: r.customer and r.customer == customer,
+			lambda r: not r.customer,
+		):
+			for r in rows:
+				if r.packaging == uom and match(r) and r.part_number_group:
+					return r.part_number_group
+
+	for r in rows:
+		if r.default and r.part_number_group:
+			return r.part_number_group
+	return None
+
 
 def _get_forecast_settings():
 	"""Get Forecast Settings with mapping tables."""
