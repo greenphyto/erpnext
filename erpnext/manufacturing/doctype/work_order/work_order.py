@@ -1273,6 +1273,9 @@ class WorkOrder(Document):
 
 	def get_packaging_from_order(self, packaging_item_code=None):
 		packaging_item_code = packaging_item_code or self.get("parent_product_item") or self.production_item
+		use_png = cint(
+			frappe.db.get_single_value("Manufacturing Settings", "enable_part_number_group_packaging")
+		)
 		if self.request_no:
 			self.required_items = [item for item in self.required_items if not item.is_packaging]
 			doc_name = self.request_no.replace(" ", "").split(",")
@@ -1328,6 +1331,10 @@ class WorkOrder(Document):
 						"Manufacturing Settings", "default_packaging"
 					)
 
+			if not use_png:
+				for item in request_items:
+					item.part_number_group = None
+
 			request_items = [
 				item
 				for item in request_items
@@ -1371,7 +1378,7 @@ class WorkOrder(Document):
 		if not total_pcs:
 			return
 
-		if self.flags.part_number_group:
+		if use_png and self.flags.part_number_group:
 			self.append_part_number_group(self.flags.part_number_group, total_pcs, self.packet_size)
 			return
 
