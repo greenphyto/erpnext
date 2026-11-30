@@ -114,7 +114,7 @@ def get_stock_ledger_entries(filters):
 			& (fn.IfNull(sle.batch_no, "") != "")
 			& (sle.posting_date <= filters["to_date"])
 		)
-		.groupby(sle.voucher_no, sle.batch_no, batch.foms_lot_id, batch.expiry_date, sle.item_code, sle.warehouse)
+		.groupby(sle.voucher_no, sle.posting_date, sle.batch_no, batch.foms_lot_id, batch.expiry_date, sle.item_code, sle.warehouse)
 
 		.orderby(sle.item_code, sle.warehouse)
 	)
@@ -141,20 +141,17 @@ def get_item_warehouse_batch_map(filters, float_precision):
 		qty_dict = iwb_map[d.item_code][d.warehouse][d.batch_no]
 		if d.closing_time and (not qty_dict.closing_time or d.closing_time > qty_dict.closing_time):
 			qty_dict.closing_time = d.closing_time
+		actual_qty = flt(d.actual_qty)
 		if d.posting_date < from_date:
-			qty_dict.opening_qty = flt(qty_dict.opening_qty, float_precision) + flt(
-				d.actual_qty, float_precision
-			)
+			qty_dict.opening_qty = flt(qty_dict.opening_qty) + actual_qty
 		elif d.posting_date >= from_date and d.posting_date <= to_date:
-			if flt(d.actual_qty) > 0:
-				qty_dict.in_qty = flt(qty_dict.in_qty, float_precision) + flt(d.actual_qty, float_precision)
+			if actual_qty > 0:
+				qty_dict.in_qty = flt(qty_dict.in_qty) + actual_qty
 			else:
-				qty_dict.out_qty = flt(qty_dict.out_qty, float_precision) + abs(
-					flt(d.actual_qty, float_precision)
-				)
+				qty_dict.out_qty = flt(qty_dict.out_qty) + abs(actual_qty)
 
-		qty_dict.bal_qty = flt(qty_dict.bal_qty, float_precision) + flt(d.actual_qty, float_precision)
-		qty_dict.stock_value = flt(qty_dict.stock_value, float_precision) + flt(d.stock_value, float_precision)
+		qty_dict.bal_qty = flt(qty_dict.bal_qty) + actual_qty
+		qty_dict.stock_value = flt(qty_dict.stock_value) + flt(d.stock_value)
 
 	return iwb_map
 
