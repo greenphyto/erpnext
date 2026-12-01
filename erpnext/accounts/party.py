@@ -114,6 +114,12 @@ def _get_party_details(
 		party_details["set_warehouse"] = frappe.db.get_value(
 			"Company", company, "default_warehouse_for_delivery"
 		)
+		if doctype == "Sales Invoice" and frappe.db.exists("Consignment Settings", company):
+			con_warehouse = frappe.db.get_value(
+				"Warehouse", {"customer": party.name, "company": company, "is_group": 0}
+			)
+			if con_warehouse:
+				party_details["set_warehouse"] = con_warehouse
 
 	if party_type == "Supplier" and company and doctype in (
 		"Purchase Order",
