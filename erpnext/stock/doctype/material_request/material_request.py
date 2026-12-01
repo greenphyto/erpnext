@@ -443,6 +443,10 @@ def make_purchase_order(source_name, target_doc=None, args=None):
 		{
 			"Material Request": {
 				"doctype": "Purchase Order",
+				"field_map": {
+					"schedule_date": "schedule_date",
+					"payment_terms": "payment_terms_template",
+				},
 				"validation": {"docstatus": ["=", 1], "material_request_type": ["in", ["Purchase", "Services"]]},
 			},
 			"Material Request Item": {
