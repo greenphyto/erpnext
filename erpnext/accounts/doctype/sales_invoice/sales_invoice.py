@@ -422,9 +422,17 @@ class SalesInvoice(SellingController):
 		if not self.update_stock and self.company and frappe.db.get_value("Consignment Settings", self.company, "default_update_stock_on_sales_invoice"):
 			self.update_stock = 1
 
-		if self.update_stock and self.customer:
-			con_warehouse = frappe.db.get_value("Warehouse", {"customer": self.customer})
-			if con_warehouse and not self.set_warehouse:
+		if (
+			self.update_stock
+			and self.customer
+			and self.company
+			and not self.set_warehouse
+			and frappe.db.exists("Consignment Settings", self.company)
+		):
+			con_warehouse = frappe.db.get_value(
+				"Warehouse", {"customer": self.customer, "company": self.company, "is_group": 0}
+			)
+			if con_warehouse:
 				self.set_warehouse = con_warehouse
 
 		# Auto batch assignment:
