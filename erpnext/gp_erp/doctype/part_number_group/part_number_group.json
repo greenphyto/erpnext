@@ -2,7 +2,7 @@
  "actions": [],
  "allow_rename": 1,
  "autoname": "500.###",
- "creation": "2026-11-16 15:32:20.319465",
+ "creation": "2026-12-02 12:30:00.256620",
  "doctype": "DocType",
  "editable_grid": 1,
  "engine": "InnoDB",
@@ -10,6 +10,8 @@
   "disabled",
   "pack_type",
   "item_default",
+  "item_name",
+  "packaging_size",
   "column_break_4",
   "description",
   "section_break_6",
@@ -51,8 +53,6 @@
    "fieldtype": "Column Break"
   },
   {
-   "fetch_from": "item_default.item_name",
-   "fetch_if_empty": 1,
    "fieldname": "description",
    "fieldtype": "Small Text",
    "label": "Description"
@@ -60,11 +60,24 @@
   {
    "fieldname": "section_break_6",
    "fieldtype": "Section Break"
+  },
+  {
+   "description": "in Gram",
+   "fieldname": "packaging_size",
+   "fieldtype": "Float",
+   "label": "Packaging Size"
+  },
+  {
+   "fetch_from": "item_default.item_name",
+   "fetch_if_empty": 1,
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "label": "Item Name"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-26 18:50:19.539967",
+ "modified": "2026-12-02 12:33:27.869745",
  "modified_by": "Administrator",
  "module": "GP ERP",
  "name": "Part Number Group",
