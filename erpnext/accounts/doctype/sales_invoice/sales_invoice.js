@@ -104,6 +104,7 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		super.refresh();
 		this.add_back_consignment_button();
 		this.add_update_rates_button();
+		this.add_merge_same_batch_button();
 		if(cur_frm.msgbox && cur_frm.msgbox.$wrapper.is(":visible")) {
 			// hide new msgbox
 			cur_frm.msgbox.hide();
@@ -407,6 +408,41 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 				},
 			});
 			dialog.show();
+		});
+	}
+
+	add_merge_same_batch_button() {
+		const frm = this.frm;
+		frm.remove_custom_button(__("Merge Same Batch"));
+
+		if (frm.doc.docstatus !== 0 || !(frm.doc.items || []).length) return;
+
+		frm.add_custom_button(__("Merge Same Batch"), () => {
+			frappe.confirm(
+				__("Merge item rows with the same item, batch and warehouse? Quantities will be summed."),
+				() => {
+					const run = () =>
+						frappe.call({
+							method: "erpnext.accounts.doctype.sales_invoice.sales_invoice.merge_same_batch_items",
+							args: { name: frm.doc.name },
+							freeze: true,
+							freeze_message: __("Merging items..."),
+							callback: (r) => {
+								const res = r.message || {};
+								frappe.show_alert({
+									message: res.merged
+										? __("Merged {0} row(s). Rows: {1} to {2}. Skipped batches (insufficient stock): {3}", [res.merged, res.old_rows, res.rows, res.skipped])
+										: res.skipped
+											? __("Nothing merged. {0} batch group(s) skipped because merged qty exceeds batch stock", [res.skipped])
+											: __("Nothing to merge"),
+									indicator: res.merged ? "green" : "orange",
+								});
+								frm.reload_doc();
+							},
+						});
+					frm.dirty() ? frm.save().then(run) : run();
+				}
+			);
 		});
 	}
 

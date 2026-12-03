@@ -85,6 +85,20 @@ class SalesInvoice(SellingController):
 			self.indicator_color = "green"
 			self.indicator_title = _("Paid")
 
+	def is_consignment_warehouse_invoice(self):
+		warehouses = {self.set_warehouse} if self.set_warehouse else {d.warehouse for d in self.get("items") if d.warehouse}
+		if not warehouses:
+			return False
+		consignment_warehouses = set(
+			frappe.get_all(
+				"Warehouse",
+				filters={"customer": self.customer, "company": self.company, "is_group": 0},
+				pluck="name",
+			)
+		)
+		consignment_warehouses.update(self.get_consignment_priority_warehouses())
+		return warehouses.issubset(consignment_warehouses)
+
 	def get_consignment_priority_warehouses(self):
 		if not self.company or not self.customer:
 			return []
@@ -422,7 +436,13 @@ class SalesInvoice(SellingController):
 			self.naming_series = "CN.###./.YYYY"
 
 	def before_validate(self):
-		if not self.update_stock and self.company and frappe.db.get_value("Consignment Settings", self.company, "default_update_stock_on_sales_invoice"):
+		if (
+			not self.update_stock
+			and self.company
+			and self.customer
+			and frappe.db.get_value("Consignment Settings", self.company, "default_update_stock_on_sales_invoice")
+			and self.is_consignment_warehouse_invoice()
+		):
 			self.update_stock = 1
 
 		if (
@@ -558,7 +578,7 @@ class SalesInvoice(SellingController):
 
 		self.update_status_updater_args()
 		if self.has_multi_delivery_note_references():
-			self.update_multi_delivery_note_status()
+			self.enqueue_multi_delivery_note_status()
 		else:
 			self.update_prevdoc_status()
 			self.update_billing_status_in_dn()
@@ -664,7 +684,7 @@ class SalesInvoice(SellingController):
 
 		self.update_status_updater_args()
 		if self.has_multi_delivery_note_references():
-			self.update_multi_delivery_note_status()
+			self.enqueue_multi_delivery_note_status()
 		else:
 			self.update_prevdoc_status()
 			self.update_billing_status_in_dn()
@@ -1766,9 +1786,8 @@ class SalesInvoice(SellingController):
 				frappe.throw(_("Quantity exceeds Sales Order Item {0}").format(so_detail))
 
 	def update_multi_delivery_note_status(self, update_modified=True):
-		updated_delivery_notes = set()
-		updated_sales_orders = set()
 		references = {}
+		updated_sales_orders = set()
 		for item in self.items:
 			if item.get("so_detail") and not item.get("custom_sales_order_references"):
 				updated_sales_orders.add(item.so_detail)
@@ -1786,74 +1805,61 @@ class SalesInvoice(SellingController):
 					frappe.throw(_("Invalid Delivery Note reference: {0}").format(reference))
 				references[parts[1]] = parts
 
-		for delivery_note, dn_detail, qty, sales_order, so_detail in references.values():
-			if dn_detail:
-				billed_amt = frappe.db.sql(
-					"""select sum(amount) from `tabSales Invoice Item`
-					where dn_detail=%s and docstatus=1
-						and not custom_delivery_note_references
-						and not custom_sales_order_references""",
-					dn_detail,
-				)[0][0] or 0
-				for source_item in frappe.get_all(
-					"Sales Invoice Item", filters={"docstatus": 1}, fields=["amount", "qty", "custom_delivery_note_references", "custom_sales_order_references"]
-				):
-					for source_reference in filter(None, (source_item.custom_delivery_note_references or "").split(",")):
-						parts = source_reference.split("|")
-						if len(parts) == 5 and parts[1] == dn_detail:
-							billed_amt += flt(source_item.amount) * flt(parts[2]) / flt(source_item.qty or 1)
-					for source_reference in filter(None, (source_item.custom_sales_order_references or "").split(",")):
-						parts = source_reference.split("|")
-						if len(parts) == 5 and parts[4] == dn_detail:
-							billed_amt += flt(source_item.amount) * flt(parts[2]) / flt(source_item.qty or 1)
-				frappe.db.set_value("Delivery Note Item", dn_detail, "billed_amt", billed_amt, update_modified=update_modified)
-				if self.docstatus == 1:
-					frappe.db.set_value("Delivery Note Item", dn_detail, "against_sales_invoice", self.name, update_modified=False)
-				elif frappe.db.get_value("Delivery Note Item", dn_detail, "against_sales_invoice") == self.name:
-					frappe.db.set_value("Delivery Note Item", dn_detail, "against_sales_invoice", None, update_modified=False)
-				updated_delivery_notes.add(delivery_note)
-			if so_detail:
-				updated_sales_orders.add(so_detail)
+		updated_sales_orders.update(ref[4] for ref in references.values() if ref[4])
+		if not references and not updated_sales_orders:
+			return
 
+		billed_dn, billed_so = get_billed_amount_by_references(
+			[ref[1] for ref in references.values() if ref[1]], updated_sales_orders
+		)
+
+		updated_delivery_notes = set()
+		for delivery_note, dn_detail, qty, sales_order, so_detail in references.values():
+			if not dn_detail:
+				continue
+			frappe.db.set_value(
+				"Delivery Note Item", dn_detail, "billed_amt", billed_dn.get(dn_detail, 0), update_modified=update_modified
+			)
+			if self.docstatus == 1:
+				frappe.db.set_value("Delivery Note Item", dn_detail, "against_sales_invoice", self.name, update_modified=False)
+			elif frappe.db.get_value("Delivery Note Item", dn_detail, "against_sales_invoice") == self.name:
+				frappe.db.set_value("Delivery Note Item", dn_detail, "against_sales_invoice", None, update_modified=False)
+			updated_delivery_notes.add(delivery_note)
+
+		sales_orders = set()
 		for so_detail in updated_sales_orders:
-			billed_amt = frappe.db.sql(
-				"""select sum(amount) from `tabSales Invoice Item`
-				where so_detail=%s and docstatus=1
-						and not custom_delivery_note_references
-						and not custom_sales_order_references""",
-				so_detail,
-			)[0][0] or 0
-			for source_item in frappe.get_all(
-				"Sales Invoice Item", filters={"docstatus": 1}, fields=["amount", "qty", "custom_delivery_note_references", "custom_sales_order_references"]
-			):
-				for source_reference in filter(None, (source_item.custom_delivery_note_references or "").split(",")):
-					parts = source_reference.split("|")
-					if len(parts) == 5 and parts[4] == so_detail:
-						billed_amt += flt(source_item.amount) * flt(parts[2]) / flt(source_item.qty or 1)
-				for source_reference in filter(None, (source_item.custom_sales_order_references or "").split(",")):
-					parts = source_reference.split("|")
-					if len(parts) >= 3 and parts[1] == so_detail:
-						billed_amt += flt(source_item.amount) * flt(parts[2]) / flt(source_item.qty or 1)
-			frappe.db.set_value("Sales Order Item", so_detail, "billed_amt", billed_amt, update_modified=update_modified)
-			so_name = frappe.db.get_value("Sales Order Item", so_detail, "parent")
-			order_amount = frappe.db.sql(
-				"""select sum(amount) from `tabSales Order Item` where parent=%s""", so_name
-			)[0][0] or 0
-			if so_name and order_amount:
-				billed_total = frappe.db.sql(
-					"""select sum(billed_amt) from `tabSales Order Item` where parent=%s""", so_name
-				)[0][0] or 0
-				per_billed = min(flt(billed_total) / flt(order_amount) * 100, 100)
-				billing_status = "Fully Billed" if per_billed >= 100 else "Partly Billed" if per_billed else "Not Billed"
-				frappe.db.set_value(
-					"Sales Order", so_name,
-					{"per_billed": per_billed, "billing_status": billing_status},
-					update_modified=update_modified,
-				)
-				frappe.get_doc("Sales Order", so_name).set_status(update=True, update_modified=update_modified)
+			frappe.db.set_value(
+				"Sales Order Item", so_detail, "billed_amt", billed_so.get(so_detail, 0), update_modified=update_modified
+			)
+			sales_orders.add(frappe.db.get_value("Sales Order Item", so_detail, "parent"))
+
+		for so_name in sales_orders:
+			order_amount = frappe.db.sql("select sum(amount) from `tabSales Order Item` where parent=%s", so_name)[0][0] or 0
+			if not (so_name and order_amount):
+				continue
+			billed_total = frappe.db.sql("select sum(billed_amt) from `tabSales Order Item` where parent=%s", so_name)[0][0] or 0
+			per_billed = min(flt(billed_total) / flt(order_amount) * 100, 100)
+			billing_status = "Fully Billed" if per_billed >= 100 else "Partly Billed" if per_billed else "Not Billed"
+			frappe.db.set_value(
+				"Sales Order", so_name,
+				{"per_billed": per_billed, "billing_status": billing_status},
+				update_modified=update_modified,
+			)
+			frappe.get_doc("Sales Order", so_name).set_status(update=True, update_modified=update_modified)
 
 		for delivery_note in updated_delivery_notes:
 			frappe.get_doc("Delivery Note", delivery_note).update_billing_percentage(update_modified=update_modified)
+
+	def enqueue_multi_delivery_note_status(self):
+		frappe.enqueue(
+			"erpnext.accounts.doctype.sales_invoice.sales_invoice.update_multi_delivery_note_status_job",
+			queue="long",
+			timeout=1800,
+			job_name="si_multi_dn_status_{0}_{1}".format(self.name, self.docstatus),
+			enqueue_after_commit=True,
+			now=bool(frappe.flags.in_test),
+			invoice=self.name,
+		)
 
 	def update_billing_status_in_dn(self, update_modified=True):
 		updated_delivery_notes = []
@@ -2282,6 +2288,155 @@ def get_list_context(context=None):
 		}
 	)
 	return list_context
+
+
+def update_multi_delivery_note_status_job(invoice):
+	frappe.get_doc("Sales Invoice", invoice).update_multi_delivery_note_status()
+
+
+def get_billed_amount_by_references(dn_details, so_details):
+	dn_details = set(dn_details)
+	so_details = set(so_details)
+	billed_dn = dict.fromkeys(dn_details, 0)
+	billed_so = dict.fromkeys(so_details, 0)
+
+	if dn_details:
+		for dn_detail, amount in frappe.db.sql(
+			"""select dn_detail, sum(amount) from `tabSales Invoice Item`
+			where dn_detail in %s and docstatus=1
+				and not custom_delivery_note_references
+				and not custom_sales_order_references
+			group by dn_detail""",
+			(tuple(dn_details),),
+		):
+			billed_dn[dn_detail] = flt(amount)
+
+	if so_details:
+		for so_detail, amount in frappe.db.sql(
+			"""select so_detail, sum(amount) from `tabSales Invoice Item`
+			where so_detail in %s and docstatus=1
+				and not custom_delivery_note_references
+				and not custom_sales_order_references
+			group by so_detail""",
+			(tuple(so_details),),
+		):
+			billed_so[so_detail] = flt(amount)
+
+	rows = frappe.db.sql(
+		"""select amount, qty, custom_delivery_note_references, custom_sales_order_references
+		from `tabSales Invoice Item`
+		where docstatus=1
+			and (ifnull(custom_delivery_note_references, '') != ''
+				or ifnull(custom_sales_order_references, '') != '')""",
+		as_dict=True,
+	)
+	for row in rows:
+		for reference in filter(None, (row.custom_delivery_note_references or "").split(",")):
+			parts = reference.split("|")
+			if len(parts) != 5:
+				continue
+			share = flt(row.amount) * flt(parts[2]) / flt(row.qty or 1)
+			if parts[1] in billed_dn:
+				billed_dn[parts[1]] += share
+			if parts[4] in billed_so:
+				billed_so[parts[4]] += share
+		for reference in filter(None, (row.custom_sales_order_references or "").split(",")):
+			parts = reference.split("|")
+			share = flt(row.amount) * flt(parts[2] if len(parts) > 2 else 0) / flt(row.qty or 1)
+			if len(parts) == 5 and parts[4] in billed_dn:
+				billed_dn[parts[4]] += share
+			if len(parts) >= 3 and parts[1] in billed_so:
+				billed_so[parts[1]] += share
+
+	return billed_dn, billed_so
+
+
+@frappe.whitelist()
+def merge_same_batch_items(name):
+	doc = frappe.get_doc("Sales Invoice", name)
+	doc.check_permission("write")
+
+	if doc.docstatus != 0:
+		frappe.throw(_("Only draft Sales Invoice can be merged"))
+
+	key_fields = (
+		"item_code",
+		"batch_no",
+		"warehouse",
+		"uom",
+		"rate",
+		"price_list_rate",
+		"discount_percentage",
+		"discount_amount",
+		"cost_center",
+		"income_account",
+		"item_tax_template",
+		"sales_order",
+		"so_detail",
+		"delivery_note",
+		"dn_detail",
+		"project",
+	)
+
+	groups = {}
+	for row in doc.items:
+		if not row.batch_no or row.serial_no:
+			key = ("__single__", row.name)
+		else:
+			key = tuple(cstr(row.get(f)) for f in key_fields)
+		groups.setdefault(key, []).append(row)
+
+	before = (doc.total_qty, doc.net_total, doc.grand_total, doc.total_taxes_and_charges)
+	old_count = len(doc.items)
+
+	from erpnext.stock.doctype.batch.batch import get_batch_qty
+
+	kept = []
+	removed_map = {}
+	skipped = []
+	for rows in groups.values():
+		first = rows[0]
+		if len(rows) > 1:
+			total_stock_qty = sum(flt(r.stock_qty) for r in rows)
+			available = flt(get_batch_qty(batch_no=first.batch_no, warehouse=first.warehouse))
+			if total_stock_qty > available:
+				skipped.append(first.batch_no)
+				kept.extend(rows)
+				continue
+			first.qty = sum(flt(r.qty) for r in rows)
+			first.stock_qty = sum(flt(r.stock_qty) for r in rows)
+			for r in rows[1:]:
+				removed_map[r.name] = first.name
+		kept.append(first)
+
+	kept.sort(key=lambda row: (not row.batch_no, cstr(row.batch_no), row.idx))
+
+	if not removed_map and [r.name for r in kept] == [r.name for r in doc.items]:
+		return {"merged": 0, "rows": old_count, "skipped": len(skipped)}
+
+	doc.items = kept
+	for idx, row in enumerate(doc.items, 1):
+		row.idx = idx
+
+	doc.save()
+
+	after = (doc.total_qty, doc.net_total, doc.grand_total, doc.total_taxes_and_charges)
+	if any(flt(a, 2) != flt(b, 2) for a, b in zip(before, after)):
+		frappe.throw(
+			_("Totals changed after merge. Before: {0}, After: {1}. Merge cancelled.").format(before, after)
+		)
+
+	for old_name, new_name in removed_map.items():
+		frappe.db.set_value(
+			"Delivery Note Item", {"si_detail": old_name}, "si_detail", new_name, update_modified=False
+		)
+
+	return {
+		"merged": len(removed_map),
+		"rows": len(doc.items),
+		"old_rows": old_count,
+		"skipped": len(skipped),
+	}
 
 
 @frappe.whitelist()
