@@ -61,6 +61,7 @@
   "scrap_tab",
   "scrap_settings_section",
   "enable_auto_collect_residual_raw_material",
+  "max_items_per_entry",
   "column_break_58",
   "enable_auto_collect_expired_products",
   "expiry_days_product"
@@ -399,6 +400,12 @@
    "fieldname": "enable_auto_collect_residual_raw_material",
    "fieldtype": "Check",
    "label": "Enable auto collect residual raw material"
+  },
+  {
+   "default": "50",
+   "fieldname": "max_items_per_entry",
+   "fieldtype": "Int",
+   "label": "Max items per entry"
   }
  ],
  "icon": "icon-cog",
@@ -406,7 +413,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-14 10:58:58.379901",
+ "modified": "2026-12-03 14:19:35.403051",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Settings",
