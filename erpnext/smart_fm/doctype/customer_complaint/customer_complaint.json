@@ -1,0 +1,218 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "CC-.YYYY.-.####",
+ "creation": "2026-12-03 17:09:28.551094",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "complaint_section",
+  "category",
+  "assigned_to",
+  "column_break_complaint",
+  "complaint_date",
+  "workflow_state",
+  "section_break_7",
+  "customer",
+  "delivery_note",
+  "column_break_10",
+  "batch_no",
+  "section_break_11",
+  "description",
+  "investigation_section",
+  "investigation_outcome",
+  "root_cause",
+  "solution",
+  "implementation_section",
+  "action_taken",
+  "section_break_20",
+  "evidence_1",
+  "evidence_1_preview",
+  "column_break_23",
+  "evidence_2",
+  "evidence_2_preview",
+  "verification_section",
+  "verification_remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "complaint_section",
+   "fieldtype": "Section Break",
+   "label": "Complaint"
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Customer"
+  },
+  {
+   "default": "Today",
+   "fieldname": "complaint_date",
+   "fieldtype": "Date",
+   "label": "Complaint Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_complaint",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Category",
+   "options": "Complaint Category"
+  },
+  {
+   "fetch_from": "category.pic",
+   "fetch_if_empty": 1,
+   "fieldname": "assigned_to",
+   "fieldtype": "Link",
+   "label": "Assigned To",
+   "options": "User"
+  },
+  {
+   "fieldname": "workflow_state",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Workflow State",
+   "no_copy": 1,
+   "options": "Workflow State",
+   "read_only": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Text Editor",
+   "label": "Description",
+   "reqd": 1
+  },
+  {
+   "fieldname": "delivery_note",
+   "fieldtype": "Data",
+   "label": "Delivery Note"
+  },
+  {
+   "fieldname": "batch_no",
+   "fieldtype": "Data",
+   "label": "Batch No"
+  },
+  {
+   "fieldname": "investigation_section",
+   "fieldtype": "Section Break",
+   "label": "Investigation"
+  },
+  {
+   "fieldname": "investigation_outcome",
+   "fieldtype": "Text Editor",
+   "label": "Investigation Outcome"
+  },
+  {
+   "fieldname": "root_cause",
+   "fieldtype": "Text Editor",
+   "label": "Root Cause"
+  },
+  {
+   "fieldname": "solution",
+   "fieldtype": "Text Editor",
+   "label": "Solution"
+  },
+  {
+   "fieldname": "implementation_section",
+   "fieldtype": "Section Break",
+   "label": "Implementation"
+  },
+  {
+   "fieldname": "action_taken",
+   "fieldtype": "Text Editor",
+   "label": "Action Taken"
+  },
+  {
+   "fieldname": "evidence_1",
+   "fieldtype": "Attach Image",
+   "label": "Evidence 1"
+  },
+  {
+   "fieldname": "evidence_2",
+   "fieldtype": "Attach Image",
+   "label": "Evidence 2"
+  },
+  {
+   "fieldname": "verification_section",
+   "fieldtype": "Section Break",
+   "label": "Verification"
+  },
+  {
+   "fieldname": "verification_remarks",
+   "fieldtype": "Text Editor",
+   "label": "Verification Remarks"
+  },
+  {
+   "depends_on": "eval:doc.evidence_1",
+   "fieldname": "evidence_1_preview",
+   "fieldtype": "Image",
+   "label": "Evidence 1 Preview",
+   "options": "evidence_1",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.evidence_2",
+   "fieldname": "evidence_2_preview",
+   "fieldtype": "Image",
+   "label": "Evidence 2 Preview",
+   "options": "evidence_2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_7",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "section_break_11",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "column_break_10",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "section_break_20",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "column_break_23",
+   "fieldtype": "Column Break"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-03 17:15:53.661026",
+ "modified_by": "Administrator",
+ "module": "Smart FM",
+ "name": "Customer Complaint",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "customer"
+}

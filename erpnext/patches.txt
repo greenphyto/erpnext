@@ -334,3 +334,5 @@ erpnext.patches.v14_0.update_todo_task
 erpnext.patches.v14_0.update_task_maintenance_log_name
 erpnext.patches.v14_0.reset_role_vendor
 erpnext.patches.vgp.add_visit_manager
+erpnext.patches.vgp.add_complaint_category
+erpnext.patches.vgp.add_customer_complaint_workflow
