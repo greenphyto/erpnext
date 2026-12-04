@@ -2,7 +2,7 @@
  "actions": [],
  "allow_import": 1,
  "autoname": "naming_series:",
- "creation": "2013-03-07 14:48:38",
+ "creation": "2026-12-04 10:58:03.768631",
  "doctype": "DocType",
  "document_type": "Document",
  "engine": "InnoDB",
@@ -15,6 +15,7 @@
   "pic",
   "column_break_2",
   "transaction_date",
+  "delivery_terms",
   "schedule_date",
   "requested_by",
   "amended_from",
@@ -22,6 +23,8 @@
   "supplier_section",
   "supplier",
   "supplier_name",
+  "column_break_12",
+  "supplier_quotation_no",
   "section_addresses",
   "supplier_address",
   "contact_person",
@@ -202,7 +205,9 @@
    "fieldname": "schedule_date",
    "fieldtype": "Date",
    "in_list_view": 1,
-   "label": "Required By"
+   "label": "Required By",
+   "read_only_depends_on": "eval:doc.docstatus == 1 && !frappe.perm.has_perm(\"Material Request\", 1, 'write');",
+   "reqd": 1
   },
   {
    "fieldname": "company",
@@ -879,7 +884,9 @@
    "fieldname": "payment_terms",
    "fieldtype": "Link",
    "label": "Payment Terms",
-   "options": "Payment Terms Template"
+   "mandatory_depends_on": "eval:[\"Purchase\",\"Services\"].includes(doc.material_request_type)",
+   "options": "Payment Terms Template",
+   "reqd": 1
   },
   {
    "default": "0",
@@ -904,7 +911,8 @@
   {
    "fieldname": "pic",
    "fieldtype": "Data",
-   "label": "Item PIC",
+   "label": "PIC",
+   "options": "Email",
    "read_only": 1
   },
   {
@@ -913,13 +921,30 @@
    "fieldtype": "Check",
    "label": "From Reorder Level",
    "read_only": 1
+  },
+  {
+   "fieldname": "delivery_terms",
+   "fieldtype": "Link",
+   "label": "Delivery Terms",
+   "mandatory_depends_on": "eval:[\"Purchase\",\"Services\"].includes(doc.material_request_type)",
+   "options": "Delivery Term",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_12",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "supplier_quotation_no",
+   "fieldtype": "Data",
+   "label": "Supplier Quotation No"
   }
  ],
  "icon": "fa fa-ticket",
  "idx": 70,
  "is_submittable": 1,
  "links": [],
- "modified": "2025-06-19 14:19:42.768381",
+ "modified": "2026-12-04 11:13:40.756319",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Material Request",

@@ -69,6 +69,7 @@ class MaterialRequest(BuyingController):
 	def validate(self):
 		super(MaterialRequest, self).validate()
 
+		self.sync_schedule_date_to_items()
 		self.validate_schedule_date()
 		self.check_for_on_hold_or_closed_status("Sales Order", "sales_order")
 		self.validate_uom_is_integer("uom", "qty")
@@ -109,7 +110,21 @@ class MaterialRequest(BuyingController):
 		self.set_expense_code()
 
 	def before_update_after_submit(self):
+		self.sync_schedule_date_to_items()
 		self.validate_schedule_date()
+
+	def sync_schedule_date_to_items(self):
+		if not self.schedule_date:
+			return
+
+		prev_doc = self.get_doc_before_save()
+		if not prev_doc or (
+			prev_doc.schedule_date and getdate(prev_doc.schedule_date) == getdate(self.schedule_date)
+		):
+			return
+
+		for d in self.get("items"):
+			d.schedule_date = self.schedule_date
 
 	def validate_material_request_type(self):
 		"""Validate fields in accordance with selected type"""

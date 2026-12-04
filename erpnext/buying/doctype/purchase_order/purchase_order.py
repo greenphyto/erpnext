@@ -116,7 +116,10 @@ class PurchaseOrder(BuyingController):
 
 		if cint(frappe.db.get_single_value("Buying Settings", "maintain_same_rate")):
 			self.validate_rate_with_reference_doc(
-				[["Supplier Quotation", "supplier_quotation", "supplier_quotation_item"]]
+				[
+					["Material Request", "material_request", "material_request_item"],
+					["Supplier Quotation", "supplier_quotation", "supplier_quotation_item"]
+				]
 			)
 
 	def set_tax_withholding(self):
@@ -353,11 +356,6 @@ class PurchaseOrder(BuyingController):
 
 		update_linked_doc(self.doctype, self.name, self.inter_company_order_reference)
 		self.update_material_request()
-		self.update_for_non_stock()
-	
-	def update_for_non_stock(self):
-		if self.non_stock_item:
-			self.per_received = 100
 
 	def on_cancel(self):
 		self.ignore_linked_doctypes = ("GL Entry", "Payment Ledger Entry")

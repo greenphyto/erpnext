@@ -220,7 +220,8 @@ frappe.ui.form.on('Material Request', {
 					plc_conversion_rate: 1,
 					rate: item.rate,
 					uom: item.uom,
-					conversion_factor: item.conversion_factor
+					conversion_factor: item.conversion_factor,
+					is_free_item: item.is_free_item
 				},
 				overwrite_warehouse: overwrite_warehouse
 			},
@@ -390,6 +391,13 @@ frappe.ui.form.on("Material Request Item", {
 		frm.events.get_item_data(frm, item, false);
 	},
 
+	is_free_item: function(frm, doctype, name) {
+		const item = locals[doctype][name];
+		frappe.model.set_value(doctype, name, "rate", 0)
+		item.rate = 0
+		frm.events.get_item_data(frm, item, false);
+	},
+
 	rate: function(frm, doctype, name) {
 		const item = locals[doctype][name];
 		frm.events.get_item_data(frm, item, false);
@@ -513,7 +521,13 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 	}
 
 	schedule_date() {
-		set_schedule_date(this.frm);
+		const schedule_date = this.frm.doc.schedule_date;
+		if (!schedule_date) return;
+
+		(this.frm.doc.items || []).forEach((d) => {
+			d.schedule_date = schedule_date;
+		});
+		refresh_field("items");
 	}
 	supplier() {
 		var me = this;
