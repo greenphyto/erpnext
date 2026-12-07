@@ -111,6 +111,7 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		this.add_back_consignment_button();
 		this.add_update_rates_button();
 		this.add_merge_same_batch_button();
+		this.add_fix_batch_no_button();
 		if(cur_frm.msgbox && cur_frm.msgbox.$wrapper.is(":visible")) {
 			// hide new msgbox
 			cur_frm.msgbox.hide();
@@ -348,7 +349,7 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 
 	add_update_rates_button() {
 		const frm = this.frm;
-		frm.remove_custom_button(__("Update Rates"));
+		frm.remove_custom_button(__("Update Rates"), __("Tools"));
 
 		if (!frm.doc.is_lazada_order || frm.doc.docstatus !== 0) return;
 
@@ -397,12 +398,93 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 				},
 			});
 			dialog.show();
-		});
+		}, __("Tools"));
+	}
+
+	add_fix_batch_no_button() {
+		const frm = this.frm;
+		frm.remove_custom_button(__("Fix Batch No"), __("Tools"));
+
+		if (frm.doc.docstatus !== 0 || frm.is_new() || !(frm.doc.items || []).length) return;
+
+		const method = "erpnext.accounts.doctype.sales_invoice.sales_invoice.fix_batch_no_from_delivery_note";
+		const esc = frappe.utils.escape_html;
+
+		frm.add_custom_button(__("Fix Batch No"), () => {
+			const preview = () =>
+				frappe.call({
+					method: method,
+					args: { name: frm.doc.name, dry_run: 1 },
+					freeze: true,
+					freeze_message: __("Checking Delivery Note batches..."),
+					callback: (r) => show_result(r.message || {}),
+				});
+
+			const show_result = (res) => {
+				const changes = res.changes || [];
+				const skipped = res.skipped || [];
+				if (!changes.length && !skipped.length) {
+					frappe.show_alert({ message: __("All batches already match Delivery Notes"), indicator: "green" });
+					return;
+				}
+
+				let html = "";
+				if (changes.length) {
+					html += `<table class="table table-bordered table-sm"><thead><tr>
+						<th>${__("Row")}</th><th>${__("Item")}</th><th>${__("Qty")}</th>
+						<th>${__("Current Batch")}</th><th>${__("Delivery Note Batch")}</th><th>${__("Note")}</th>
+						</tr></thead><tbody>`;
+					changes.forEach((c) => {
+						const notes = [];
+						if (c.short) notes.push(__("stock {0} < {1}", [c.stock, c.need]));
+						if (c.expired) notes.push(__("expired"));
+						html += `<tr><td>${c.idx}</td><td>${esc(c.item_code)}</td><td>${c.qty}</td>
+							<td>${esc(c.old_batch || "")}</td><td><b>${esc(c.new_batch)}</b></td>
+							<td class="text-danger">${esc(notes.join(", "))}</td></tr>`;
+					});
+					html += "</tbody></table>";
+				}
+				if (skipped.length) {
+					html += `<p><b>${__("Skipped")}</b></p><ul>`;
+					skipped.forEach((s) => {
+						html += `<li>${__("Row")} ${s.idx} ${esc(s.item_code)}: ${esc(s.reason)}</li>`;
+					});
+					html += "</ul>";
+				}
+
+				const dialog = new frappe.ui.Dialog({
+					title: __("Fix Batch No"),
+					size: "extra-large",
+					fields: [{ fieldtype: "HTML", fieldname: "preview", options: html }],
+					primary_action_label: changes.length ? __("Apply") : __("Close"),
+					primary_action: () => {
+						dialog.hide();
+						if (!changes.length) return;
+						frappe.call({
+							method: method,
+							args: { name: frm.doc.name, dry_run: 0 },
+							freeze: true,
+							freeze_message: __("Updating batches..."),
+							callback: (r) => {
+								frappe.show_alert({
+									message: __("Batch updated on {0} row(s)", [((r.message || {}).changes || []).length]),
+									indicator: "green",
+								});
+								frm.reload_doc();
+							},
+						});
+					},
+				});
+				dialog.show();
+			};
+
+			frm.dirty() ? frm.save().then(preview) : preview();
+		}, __("Tools"));
 	}
 
 	add_merge_same_batch_button() {
 		const frm = this.frm;
-		frm.remove_custom_button(__("Merge Same Batch"));
+		frm.remove_custom_button(__("Merge Same Batch"), __("Tools"));
 
 		if (frm.doc.docstatus !== 0 || !(frm.doc.items || []).length) return;
 
@@ -432,7 +514,7 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 					frm.dirty() ? frm.save().then(run) : run();
 				}
 			);
-		});
+		}, __("Tools"));
 	}
 
 	add_back_consignment_button() {
@@ -1137,50 +1219,6 @@ frappe.ui.form.on('Sales Invoice', {
 	},
 
 	refresh: function(frm) {
-		if (frm.doc.docstatus===0 && !frm.doc.is_return) {
-			frm.add_custom_button(__("Fetch Timesheet"), function() {
-				let d = new frappe.ui.Dialog({
-					title: __("Fetch Timesheet"),
-					fields: [
-						{
-							"label" : __("From"),
-							"fieldname": "from_time",
-							"fieldtype": "Date",
-							"reqd": 1,
-						},
-						{
-							fieldtype: "Column Break",
-							fieldname: "col_break_1",
-						},
-						{
-							"label" : __("To"),
-							"fieldname": "to_time",
-							"fieldtype": "Date",
-							"reqd": 1,
-						},
-						{
-							"label" : __("Project"),
-							"fieldname": "project",
-							"fieldtype": "Link",
-							"options": "Project",
-							"default": frm.doc.project
-						},
-					],
-					primary_action: function() {
-						const data = d.get_values();
-						frm.events.add_timesheet_data(frm, {
-							from_time: data.from_time,
-							to_time: data.to_time,
-							project: data.project
-						});
-						d.hide();
-					},
-					primary_action_label: __("Get Timesheets")
-				});
-				d.show();
-			});
-		}
-
 		if (frm.doc.is_debit_note) {
 			frm.set_df_property('return_against', 'label', __('Adjustment Against'));
 			frm.set_df_property('return_against', 'reqd', 1);

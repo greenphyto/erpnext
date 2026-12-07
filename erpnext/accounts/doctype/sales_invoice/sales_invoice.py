@@ -488,7 +488,8 @@ class SalesInvoice(SellingController):
 			if not (warehouse and qty > 0 and d.batch_no and frappe.db.get_value("Item", d.item_code, "has_batch_no")):
 				continue
 			batch_qty = get_batch_qty(batch_no=d.batch_no, warehouse=warehouse) or 0
-			if flt(batch_qty) < flt(qty):
+			precision = d.precision("stock_qty") or 6
+			if flt(batch_qty, precision) < flt(qty, precision):
 				d.batch_no = ""
 
 		# Step 2: assign batch for items without batch_no (new or cleared)
@@ -2319,6 +2320,108 @@ def get_billed_amount_by_references(dn_details, so_details):
 
 
 @frappe.whitelist()
+def fix_batch_no_from_delivery_note(name, dry_run=1):
+	from erpnext.gp_erp.tools.si_batch_tools import parse_references, resolve_dn_item
+	from erpnext.stock.doctype.batch.batch import get_batch_qty
+
+	doc = frappe.get_doc("Sales Invoice", name)
+	doc.check_permission("write")
+	if doc.docstatus != 0:
+		frappe.throw(_("Only draft Sales Invoice can be fixed"))
+
+	taken = set()
+	cache = {}
+
+	def resolve(dn_detail):
+		if dn_detail not in cache:
+			cache[dn_detail] = resolve_dn_item(dn_detail, taken)
+			if cache[dn_detail][0] and cache[dn_detail][0].docstatus == 1:
+				taken.add(cache[dn_detail][0].name)
+		return cache[dn_detail]
+
+	planned = {}
+	skipped = []
+	no_reference = 0
+	for row in doc.items:
+		refs = parse_references(row)
+		if not refs:
+			no_reference += 1
+			continue
+
+		batches = set()
+		problem = ""
+		for ref in refs:
+			dn_row, note = resolve(ref.dn_detail)
+			if not dn_row or not dn_row.batch_no:
+				problem = _("Delivery Note Item {0} not found or has no batch").format(ref.dn_detail)
+				break
+			if dn_row.docstatus != 1:
+				problem = note or _("Delivery Note {0} is cancelled").format(dn_row.parent)
+				break
+			batches.add(dn_row.batch_no)
+
+		if problem:
+			skipped.append({"idx": row.idx, "item_code": row.item_code, "reason": problem})
+		elif len(batches) > 1:
+			skipped.append(
+				{
+					"idx": row.idx,
+					"item_code": row.item_code,
+					"reason": _("References point to several batches: {0}").format(", ".join(sorted(batches))),
+				}
+			)
+		else:
+			planned[row.name] = next(iter(batches))
+
+	need = {}
+	for row in doc.items:
+		batch = planned.get(row.name, row.batch_no)
+		warehouse = row.warehouse or doc.set_warehouse
+		if batch and warehouse:
+			key = (batch, warehouse)
+			need[key] = need.get(key, 0) + flt(row.stock_qty)
+
+	changes = []
+	same = 0
+	for row in doc.items:
+		new_batch = planned.get(row.name)
+		if not new_batch:
+			continue
+		if new_batch == row.batch_no:
+			same += 1
+			continue
+		warehouse = row.warehouse or doc.set_warehouse
+		stock = flt(get_batch_qty(batch_no=new_batch, warehouse=warehouse)) if warehouse else 0
+		expiry = frappe.db.get_value("Batch", new_batch, "expiry_date")
+		changes.append(
+			{
+				"row": row.name,
+				"idx": row.idx,
+				"item_code": row.item_code,
+				"qty": flt(row.qty),
+				"old_batch": row.batch_no,
+				"new_batch": new_batch,
+				"stock": stock,
+				"need": flt(need.get((new_batch, warehouse)), 4),
+				"short": stock + 1e-6 < flt(need.get((new_batch, warehouse))),
+				"expired": bool(expiry and getdate(expiry) < getdate(doc.posting_date)),
+			}
+		)
+
+	if not cint(dry_run):
+		for change in changes:
+			frappe.db.set_value("Sales Invoice Item", change["row"], "batch_no", change["new_batch"])
+
+	return {
+		"applied": not cint(dry_run),
+		"changes": changes,
+		"skipped": skipped,
+		"same": same,
+		"no_reference": no_reference,
+	}
+
+
+@frappe.whitelist()
 def merge_same_batch_items(name):
 	doc = frappe.get_doc("Sales Invoice", name)
 	doc.check_permission("write")
@@ -2364,14 +2467,22 @@ def merge_same_batch_items(name):
 	for rows in groups.values():
 		first = rows[0]
 		if len(rows) > 1:
-			total_stock_qty = sum(flt(r.stock_qty) for r in rows)
-			available = flt(get_batch_qty(batch_no=first.batch_no, warehouse=first.warehouse))
+			precision = first.precision("stock_qty") or 6
+			total_stock_qty = flt(sum(flt(r.stock_qty) for r in rows), precision)
+			available = flt(get_batch_qty(batch_no=first.batch_no, warehouse=first.warehouse), precision)
 			if total_stock_qty > available:
 				skipped.append(first.batch_no)
 				kept.extend(rows)
 				continue
 			first.qty = sum(flt(r.qty) for r in rows)
-			first.stock_qty = sum(flt(r.stock_qty) for r in rows)
+			first.stock_qty = total_stock_qty
+			for field in ("custom_delivery_note_references", "custom_sales_order_references"):
+				merged_refs = []
+				for r in rows:
+					for ref in (r.get(field) or "").split(","):
+						if ref and ref not in merged_refs:
+							merged_refs.append(ref)
+				first.set(field, ",".join(merged_refs))
 			for r in rows[1:]:
 				removed_map[r.name] = first.name
 		kept.append(first)
