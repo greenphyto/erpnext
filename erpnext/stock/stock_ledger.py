@@ -73,9 +73,9 @@ def make_sl_entries(sl_entries, allow_negative_stock=False, via_landed_cost_vouc
 					))
 				
 				cur_qty = -flt(sle.get("actual_qty"))
-				diff = qty_map[key]-cur_qty
+				diff = flt(qty_map[key] - cur_qty, 9)
 				if diff >= 0:
-					qty_map[key]-=cur_qty
+					qty_map[key] = diff
 				else:
 					link_name = frappe.get_desk_link("Batch", sle.batch_no)
 					message = _(
@@ -1043,15 +1043,33 @@ class update_entries_after(object):
 		if actual_qty > 0:
 			stock_value_difference = incoming_rate * actual_qty
 		else:
-			outgoing_rate = get_batch_incoming_rate(
-				item_code=sle.item_code,
-				warehouse=sle.warehouse,
-				batch_no=sle.batch_no,
-				posting_date=sle.posting_date,
-				posting_time=sle.posting_time,
-				creation=sle.creation,
-				use_first_inflow=sle.voucher_type != "Stock Reconciliation",
+			outgoing_rate = None
+			work_order = (
+				frappe.get_cached_value("Stock Entry", sle.voucher_no, "work_order")
+				if sle.voucher_type == "Stock Entry"
+				else None
 			)
+			if work_order:
+				outgoing_rate = get_batch_work_order_rate(
+					item_code=sle.item_code,
+					warehouse=sle.warehouse,
+					batch_no=sle.batch_no,
+					posting_date=sle.posting_date,
+					posting_time=sle.posting_time,
+					creation=sle.creation,
+					work_order=work_order,
+				)
+
+			if outgoing_rate is None:
+				outgoing_rate = get_batch_incoming_rate(
+					item_code=sle.item_code,
+					warehouse=sle.warehouse,
+					batch_no=sle.batch_no,
+					posting_date=sle.posting_date,
+					posting_time=sle.posting_time,
+					creation=sle.creation,
+					use_first_inflow=sle.voucher_type != "Stock Reconciliation",
+				)
 			if outgoing_rate is None:
 				# This can *only* happen if qty available for the batch is zero.
 				# in such case fall back various other rates.
@@ -1317,6 +1335,33 @@ def get_batch_incoming_rate(
 
 	if batch_details and batch_details[0].batch_qty:
 		return batch_details[0].batch_value / batch_details[0].batch_qty
+
+
+def get_batch_work_order_rate(
+	item_code, warehouse, batch_no, posting_date, posting_time, creation, work_order
+):
+	sle = frappe.qb.DocType("Stock Ledger Entry")
+	se = frappe.qb.DocType("Stock Entry")
+	timestamp_condition = get_batch_timestamp_condition(sle, posting_date, posting_time, creation)
+
+	batch_details = (
+		frappe.qb.from_(sle)
+		.inner_join(se)
+		.on(se.name == sle.voucher_no)
+		.select(Sum(sle.stock_value_difference).as_("batch_value"), Sum(sle.actual_qty).as_("batch_qty"))
+		.where(
+			(sle.voucher_type == "Stock Entry")
+			& (se.work_order == work_order)
+			& (sle.item_code == item_code)
+			& (sle.warehouse == warehouse)
+			& (sle.batch_no == batch_no)
+			& (sle.is_cancelled == 0)
+		)
+		.where(timestamp_condition)
+	).run(as_dict=True)
+
+	if batch_details and flt(batch_details[0].batch_qty) > 0:
+		return flt(batch_details[0].batch_value) / flt(batch_details[0].batch_qty)
 
 
 def get_batch_timestamp_condition(sle, posting_date, posting_time, creation=None):
