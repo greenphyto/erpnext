@@ -306,11 +306,11 @@ def set_auto_batch_rows(
 	consumed = {}
 
 	def available(item_code, warehouse, batch_no, batch_qty):
-		return flt(batch_qty) - consumed.get((item_code, warehouse, batch_no), 0.0)
+		return flt(flt(batch_qty) - consumed.get((item_code, warehouse, batch_no), 0.0), 6)
 
 	def consume(item_code, warehouse, batch_no, batch_qty):
 		key = (item_code, warehouse, batch_no)
-		consumed[key] = consumed.get(key, 0.0) + flt(batch_qty)
+		consumed[key] = flt(consumed.get(key, 0.0) + flt(batch_qty), 6)
 
 	for item in list(doc.get(child_table)):
 		if not item.get(warehouse_field) or not item.item_code:
@@ -352,7 +352,7 @@ def set_auto_batch_rows(
 					continue
 				if selected_qty > 0:
 					allocations.append((item_warehouse, item.batch_no, selected_qty))
-					remaining_qty -= selected_qty
+					remaining_qty = flt(remaining_qty - selected_qty, 6)
 				item.batch_no = None
 
 		for warehouse in ordered_warehouses:
@@ -375,13 +375,13 @@ def set_auto_batch_rows(
 			for batch in batches:
 				if partial_batch_no and batch.batch_id == partial_batch_no:
 					continue
-				batch_qty = min(
-					available(item.item_code, warehouse, batch.batch_id, batch.qty), remaining_qty
+				batch_qty = flt(
+					min(available(item.item_code, warehouse, batch.batch_id, batch.qty), remaining_qty), 6
 				)
 				if batch_qty <= 0:
 					continue
 				allocations.append((warehouse, batch.batch_id, batch_qty))
-				remaining_qty -= batch_qty
+				remaining_qty = flt(remaining_qty - batch_qty, 6)
 				if remaining_qty <= 0:
 					break
 
@@ -395,6 +395,10 @@ def set_auto_batch_rows(
 				indicator="orange",
 				alert=True,
 			)
+			continue
+
+		allocations = [a for a in allocations if flt(a[2] / conversion_factor, 6) > 0]
+		if not allocations:
 			continue
 
 		for warehouse, batch_no, batch_qty in allocations:

@@ -3071,20 +3071,21 @@ def get_available_materials(work_order, percentage=100) -> dict:
 
 		qty_delta = 0.0
 		amount_delta = 0.0
+		row_amount = flt(row.transfer_qty) * flt(row.basic_rate)
 
 		# Tambah ke WIP
 		if row.purpose == "Material Transfer for Manufacture" and not row.is_return:
 			qty_delta = row.qty
-			amount_delta = row.basic_amount
+			amount_delta = row_amount
 
 		# Kurangi dari WIP
 		elif row.purpose == "Material Issue" or row.is_return:
 			qty_delta = -row.qty
-			amount_delta = -row.basic_amount
+			amount_delta = -row_amount
 
 		elif row.purpose in ("Manufacture", "Material Consumption for Manufacture"):
 			qty_delta = -row.qty
-			amount_delta = -row.basic_amount
+			amount_delta = -row_amount
 
 		# Tambahkan qty total
 		item_data.qty += qty_delta
