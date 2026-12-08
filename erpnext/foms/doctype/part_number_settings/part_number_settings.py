@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, cstr
 from erpnext.accounts.utils import get_balance_on, get_account_number_map
@@ -15,6 +16,123 @@ class PartNumberSettings(Document):
 			self.load_item_parent()
 		else:
 			self.load_item_child()
+
+	@frappe.whitelist()
+	def get_new_items(self):
+		existing = {cstr(d.code).strip() for d in self.data_mapping if d.code}
+		items = frappe.get_all(
+			"Item",
+			filters={
+				"material_group": ["!=", ""],
+				"material_number": ["!=", ""],
+				"disabled": 0,
+			},
+			fields=["item_code", "item_name", "material_group", "material_number"],
+		)
+		used = {}
+		for d in self.data_mapping:
+			if d.part_number:
+				used.setdefault(cint(d.part_number), d.code)
+		new_items = [d for d in items if cstr(d.item_code).strip() not in existing]
+		for d in new_items:
+			d["conflict_with"] = used.get(cint(d.material_number)) or ""
+		new_items.sort(key=lambda d: (d.material_group, cint(d.material_number)))
+		return new_items
+
+	@frappe.whitelist()
+	def insert_new_items(self, items):
+		items = frappe.parse_json(items)
+		if not items:
+			return
+
+		groups = frappe.get_all(
+			"Material Group",
+			fields=["name", "number_start", "number_end", "price_control"],
+			order_by="number_start",
+		)
+		group_map = {g.name: g for g in groups}
+		group_order = [g.name for g in groups]
+
+		rows = list(self.data_mapping)
+		existing = {cstr(d.code).strip() for d in rows if d.code}
+
+		for it in sorted(items, key=lambda d: (cstr(d.get("material_group")), cstr(d.get("item_code")))):
+			code = cstr(it.get("item_code")).strip()
+			group = it.get("material_group")
+			if not code or code in existing or group not in group_map:
+				continue
+
+			pn = cint(it.get("material_number"))
+			g = group_map[group]
+			row = self.append("data_mapping")
+			row.material_group = group
+			row.code = code
+			row.title = it.get("item_name")
+			row.part_number = pn
+			row.price = g.price_control
+			row.start = g.number_start
+			row.end = g.number_end
+			row.company = self.company
+
+			rows.insert(self._find_insert_position(rows, group, pn, group_order, code), row)
+			existing.add(code)
+
+		for i, d in enumerate(rows, 1):
+			d.idx = i
+		self.data_mapping = rows
+
+	@frappe.whitelist()
+	def resequence_part_number(self, material_group, start=None):
+		group = frappe.db.get_value(
+			"Material Group", material_group, ["number_start", "number_end"], as_dict=True
+		)
+		if not group:
+			frappe.throw(_("Material Group {0} not found").format(material_group))
+
+		rows = [d for d in self.data_mapping if d.material_group == material_group]
+		if not rows:
+			frappe.throw(_("No rows for Material Group {0}").format(material_group))
+
+		start = cint(start) or cint(group.number_start)
+		end = start + len(rows) - 1
+		if start < cint(group.number_start) or end > cint(group.number_end):
+			frappe.throw(
+				_("Range {0} - {1} is outside Material Group range {2} - {3}").format(
+					start, end, group.number_start, group.number_end
+				)
+			)
+
+		changed = 0
+		for i, d in enumerate(rows):
+			if cint(d.part_number) != start + i:
+				d.part_number = start + i
+				changed += 1
+		return {"total": len(rows), "changed": changed, "start": start, "end": end}
+
+	def _find_insert_position(self, rows, group, pn, group_order, code):
+		same = [i for i, d in enumerate(rows) if d.material_group == group]
+		if same:
+			conflict = any(cint(rows[i].part_number) == pn for i in same)
+			pos = same[0]
+			for i in same:
+				if conflict:
+					before = cstr(rows[i].code).strip() <= code
+				else:
+					before = cint(rows[i].part_number) < pn
+				if before:
+					pos = i + 1
+			return pos
+
+		cur = group_order.index(group)
+		for name in reversed(group_order[:cur]):
+			prev = [i for i, d in enumerate(rows) if d.material_group == name]
+			if prev:
+				return prev[-1] + 1
+		for name in group_order[cur + 1:]:
+			nxt = [i for i, d in enumerate(rows) if d.material_group == name]
+			if nxt:
+				return nxt[0]
+		return len(rows)
 
 	def load_item_child(self):
 		# load from another settings
@@ -156,10 +274,16 @@ class PartNumberSettings(Document):
 				continue
 
 			item = d.code.strip()
-			current_part_number = frappe.db.get_value("Item", item, "material_number")
-			new_part_number = cstr(d.part_number) if d.part_number else ""
-			if cstr(current_part_number) != new_part_number:
-				frappe.db.set_value("Item", item, "material_number", new_part_number)
+			current = frappe.db.get_value(
+				"Item", item, ["material_number", "material_group"], as_dict=True
+			)
+			if current:
+				new_part_number = cstr(d.part_number) if d.part_number else ""
+				if cstr(current.material_number) != new_part_number:
+					frappe.db.set_value("Item", item, "material_number", new_part_number)
+
+				if d.material_group and cstr(current.material_group) != d.material_group:
+					frappe.db.set_value("Item", item, "material_group", d.material_group)
 
 			if d.material_group and d.part_number:
 				highest_by_group[d.material_group] = max(
