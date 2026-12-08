@@ -524,16 +524,10 @@ class SalesInvoice(SellingController):
 					d.amount = batch_qty * flt(d.rate or 0)
 					first = False
 				else:
-					new_row = self.append("items", {})
-					copy_fields = [
-						"item_code", "item_name", "description", "warehouse", "target_warehouse",
-						"uom", "stock_uom", "conversion_factor", "rate", "price_list_rate",
-						"cost_center", "income_account", "sales_order", "so_detail",
-						"delivery_note", "dn_detail", "custom_delivery_note_references", "project", "item_tax_rate",
-						"allow_zero_valuation_rate", "blanket_order", "blanket_order_detail",
-					]
-					for f in copy_fields:
-						new_row.set(f, d.get(f))
+					row_data = d.as_dict()
+					for field in ("name", "parent", "parentfield", "parenttype", "idx", "doctype"):
+						row_data.pop(field, None)
+					new_row = self.append("items", row_data)
 					new_row.batch_no = batch.batch_id
 					new_row.qty = batch_qty / flt(d.conversion_factor or 1)
 					new_row.stock_qty = batch_qty
