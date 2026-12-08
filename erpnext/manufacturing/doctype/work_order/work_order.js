@@ -182,6 +182,38 @@ frappe.ui.form.on("Work Order", {
 		}
 
 		frm.trigger("add_custom_button_to_return_components");
+		frm.trigger("add_fix_rate_button");
+	},
+
+	add_fix_rate_button: function(frm) {
+		if (frm.is_new() || frm.doc.docstatus === 2 || !(frm.doc.required_items || []).length) return;
+
+		frm.add_custom_button(__("Fix Rate"), () => {
+			if (frm.is_dirty()) {
+				frappe.msgprint(__("Please save the document first."));
+				return;
+			}
+			frappe.confirm(
+				__("Update item rates to the valuation rate as of Work Order creation date {0}?", [frappe.datetime.str_to_user(frm.doc.creation.split(" ")[0])]),
+				() => {
+					frappe.call({
+						method: "erpnext.manufacturing.doctype.work_order.work_order.fix_required_item_rates",
+						args: {work_order: frm.doc.name},
+						freeze: true,
+						callback: (r) => {
+							const rows = r.message || [];
+							frappe.show_alert({
+								message: rows.length
+									? __("{0} item rate(s) updated", [rows.length])
+									: __("No rate changes"),
+								indicator: rows.length ? "green" : "blue"
+							});
+							frm.reload_doc();
+						}
+					});
+				}
+			);
+		}, __("Tools"));
 	},
 
 	add_custom_button_to_return_components: function(frm) {

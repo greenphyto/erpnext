@@ -524,6 +524,73 @@ class WorkOrder(Document):
 	def after_insert(self):
 		self.notify_missing_packaging_uom()
 
+	def notify_rate_anomaly(self, min_rate=10, multiplier=2):
+		items = {d.item_code for d in self.get("required_items") or [] if d.item_code}
+		if not items:
+			return
+
+		averages = dict(
+			frappe.db.sql(
+				"""
+				SELECT woi.item_code, AVG(woi.rate)
+				FROM `tabWork Order Item` woi
+				JOIN `tabWork Order` wo ON wo.name = woi.parent
+				WHERE woi.item_code IN %(items)s
+					AND woi.parent != %(name)s
+					AND woi.rate > 0
+					AND wo.docstatus < 2
+				GROUP BY woi.item_code
+				""",
+				{"items": tuple(items), "name": self.name},
+			)
+		)
+
+		anomalies = []
+		for d in self.required_items:
+			avg_rate = flt(averages.get(d.item_code))
+			if avg_rate and flt(d.rate) > min_rate and flt(d.rate) > avg_rate * multiplier:
+				anomalies.append((d.item_code, flt(d.rate), avg_rate))
+
+		if not anomalies:
+			return
+
+		recipients = frappe.local.conf.email_support
+		if isinstance(recipients, str):
+			try:
+				recipients = json.loads(recipients)
+			except (ValueError, TypeError):
+				recipients = [recipients]
+		if isinstance(recipients, str):
+			recipients = [recipients]
+		if not recipients:
+			return
+
+		rows = "".join(
+			"<tr><td>{0}</td><td>{1}</td><td>{2}</td></tr>".format(
+				get_link_to_form("Item", item_code), frappe.format(rate, "Currency"), frappe.format(avg, "Currency")
+			)
+			for item_code, rate, avg in anomalies
+		)
+		message = (
+			_("Hi,")
+			+ "<br><br>"
+			+ _("Work Order {0} has raw material rates far above the average of previous Work Orders.").format(
+				get_link_to_form(self.doctype, self.name)
+			)
+			+ "<br><br><table border='1' cellpadding='4' cellspacing='0'>"
+			+ "<tr><th>{0}</th><th>{1}</th><th>{2}</th></tr>".format(_("Item"), _("Rate"), _("Average Rate"))
+			+ rows
+			+ "</table>"
+		)
+		frappe.sendmail(
+			recipients=recipients,
+			subject=_("Rate anomaly in Work Order {0}").format(self.name),
+			message=message,
+			reference_doctype=self.doctype,
+			reference_name=self.name,
+			now=False,
+		)
+
 	def notify_missing_packaging_uom(self):
 		if not self.packet_size or not self.production_item:
 			print(10000)
@@ -601,6 +668,7 @@ class WorkOrder(Document):
 		self.update_ordered_qty()
 		self.create_job_card()
 		self.update_sales_order(state="Start")
+		self.notify_rate_anomaly()
 
 	def on_cancel(self):
 		self.validate_cancel()
@@ -1610,6 +1678,65 @@ def get_bom_operations(doctype, txt, searchfield, start, page_len, filters):
 		filters["operation"] = ("like", "%%%s%%" % txt)
 
 	return frappe.get_all("BOM Operation", filters=filters, fields=["operation"], as_list=1)
+
+
+@frappe.whitelist()
+def fix_required_item_rates(work_order):
+	doc = frappe.get_doc("Work Order", work_order)
+	doc.check_permission("write")
+	if doc.docstatus == 2:
+		frappe.throw(_("Cannot fix rates of a cancelled Work Order"))
+
+	posting_date = getdate(doc.creation)
+	changed = []
+	for d in doc.get("required_items"):
+		if flt(d.transferred_qty) > 0:
+			continue
+
+		warehouse = d.source_warehouse or doc.source_warehouse
+		rate = get_valuation_rate_as_of(d.item_code, warehouse, posting_date)
+		if rate is None or flt(rate) == flt(d.rate):
+			continue
+
+		amount = flt(rate) * flt(d.required_qty)
+		frappe.db.set_value(
+			"Work Order Item", d.name, {"rate": rate, "amount": amount}, update_modified=False
+		)
+		changed.append({"item_code": d.item_code, "old_rate": d.rate, "new_rate": rate})
+
+	return changed
+
+
+def get_valuation_rate_as_of(item_code, warehouse, posting_date):
+	if warehouse:
+		rate = frappe.db.sql(
+			"""
+			SELECT valuation_rate FROM `tabStock Ledger Entry`
+			WHERE item_code = %(item_code)s AND warehouse = %(warehouse)s
+				AND posting_date <= %(posting_date)s AND is_cancelled = 0 AND valuation_rate >= 0
+			ORDER BY posting_date DESC, posting_time DESC, creation DESC LIMIT 1
+			""",
+			{"item_code": item_code, "warehouse": warehouse, "posting_date": posting_date},
+		)
+		if rate:
+			return flt(rate[0][0])
+
+	rate = frappe.db.sql(
+		"""
+		SELECT valuation_rate FROM `tabStock Ledger Entry`
+		WHERE item_code = %(item_code)s AND posting_date <= %(posting_date)s
+			AND is_cancelled = 0 AND valuation_rate > 0
+		ORDER BY posting_date DESC, posting_time DESC, creation DESC LIMIT 1
+		""",
+		{"item_code": item_code, "posting_date": posting_date},
+	)
+	if rate:
+		return flt(rate[0][0])
+
+	return flt(
+		frappe.db.get_value("Item", item_code, "valuation_rate")
+		or frappe.db.get_value("Item", item_code, "standard_rate")
+	) or None
 
 
 @frappe.whitelist()
