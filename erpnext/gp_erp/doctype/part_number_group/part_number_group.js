@@ -5,7 +5,7 @@ frappe.ui.form.on('Part Number Group', {
 	item_default(frm) {
 		frm.trigger('set_description');
 	},
-	packaging_size(frm) {
+	weight(frm) {
 		frm.trigger('set_description');
 	},
 	pack_type(frm) {
@@ -17,7 +17,7 @@ frappe.ui.form.on('Part Number Group', {
 			const r = await frappe.db.get_value('Item', frm.doc.item_default, 'item_name');
 			item_name = (r.message && r.message.item_name) || frm.doc.item_default;
 		}
-		const size = flt(frm.doc.packaging_size);
+		const size = flt(frm.doc.weight);
 		const parts = [item_name, size ? String(size) + "g" : null, frm.doc.pack_type];
 		frm.set_value('description', parts.filter(Boolean).join(' - '));
 	},

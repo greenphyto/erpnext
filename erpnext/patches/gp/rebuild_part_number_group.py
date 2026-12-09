@@ -18,7 +18,10 @@ Convention:
 - ITEM_MAP key is the "Unique Name" of sheet ERP Mapping (stripped), value is the ERP item code.
 - PRODUCT_MAP maps Product to the production item (item_default).
 - NEW_ITEMS are created when missing: (item_code, item_name, material_group, material_number).
-  Part numbers of existing prod items are copied as is, the rest continue the series of the material group.
+  An item is missing only when its code and its item_name are both absent.
+- NAME_RESOLVED names are looked up by item_name, not by code, because the code differs per site.
+  When several items share the name, the one with the smallest material_number wins.
+  ITEM_MAP code of these names is only used when the item has to be created.
 """
 
 ITEM_MAP = {
@@ -49,8 +52,8 @@ ITEM_MAP = {
 	"Ctn IMPEX Label BS": "RM-LB-030",
 	"Ctn IMPEX Label RR": "RM-LB-031",
 	"Ctn Box 1": "RM-ZOT-05",
-	"3x11 A4 White Label": "RM-LB-048",
-	"Thermal Printer Label": "RM-LB-049",
+	"3x11 A4 White Label": "RM-LB-043",
+	"Thermal Printer Label": "RM-LB-044",
 	"Label Little Farm Koma": "RM-LB-011",
 	"Label Little Farm Nai Bai": "RM-LB-012",
 	"Label Little Farm JTO": "RM-LB-013",
@@ -81,9 +84,9 @@ ITEM_MAP = {
 	"Standing Pouch Kiki MY": "RM-ZOT-28",
 	"Clear Box 1": "RM-ZOT-16",
 	"PP Bag 1": "RM-ZOT-39",
-	"Clear Box 2": "RM-ZOT-36",
+	"Clear Box 2": "RM-ZOT-13",
 	"Clear Tray 1": "RM-ZOT-33",
-	"Ctn Box 2": "RM-ZOT-40",
+	"Ctn Box 2": "RM-ZOT-06",
 	"Ctn IMPEX Label Mama": "RM-LB-050",
 	"Ctn IMPEX Label Mambo": "RM-LB-051",
 }
@@ -493,6 +496,14 @@ GROUPS = [
 	},
 ]
 
+NAME_RESOLVED = {
+	"3x11 A4 White Label",
+	"Thermal Printer Label",
+	"Ctn IMPEX Label Mambo",
+	"Ctn IMPEX Label Mama",
+	"Ctn Box 2",
+}
+
 NAMING_SERIES_PREFIX = "500"
 ITEM_GROUP = "Raw Material"
 STOCK_UOM = "Nos"
@@ -505,8 +516,9 @@ def execute():
 
 	validate_mapping()
 	create_missing_items()
+	codes = {name: resolve_item_code(name) for name in ITEM_MAP}
 	for idx, spec in enumerate(GROUPS, 1):
-		upsert_group("%s%03d" % (NAMING_SERIES_PREFIX, idx), spec)
+		upsert_group("%s%03d" % (NAMING_SERIES_PREFIX, idx), spec, codes)
 	frappe.db.commit()
 
 
@@ -520,8 +532,14 @@ def validate_mapping():
 				errors.append("Material not mapped: %s" % name)
 
 	new_codes = {row[0] for row in NEW_ITEMS}
-	for code in set(ITEM_MAP.values()) | set(PRODUCT_MAP.values()):
+	for name, code in ITEM_MAP.items():
+		if name in NAME_RESOLVED:
+			continue
 		if not frappe.db.exists("Item", code) and code not in new_codes:
+			errors.append("Item not found: %s" % code)
+
+	for code in PRODUCT_MAP.values():
+		if not frappe.db.exists("Item", code):
 			errors.append("Item not found: %s" % code)
 
 	if errors:
@@ -532,9 +550,31 @@ def get_material_names(spec):
 	return spec["pack_materials"] + [spec["carton_box"]] + spec["carton_labels"]
 
 
+def find_item_by_name(item_name):
+	rows = frappe.get_all(
+		"Item",
+		filters={"item_name": item_name, "disabled": 0},
+		fields=["name", "material_number"],
+	)
+	if not rows:
+		return None
+
+	def sort_key(row):
+		number = cstr(row.material_number)
+		return (0, int(number), row.name) if number.isdigit() else (1, 0, row.name)
+
+	return sorted(rows, key=sort_key)[0].name
+
+
+def resolve_item_code(name):
+	if name in NAME_RESOLVED:
+		return find_item_by_name(name) or ITEM_MAP[name]
+	return ITEM_MAP[name]
+
+
 def create_missing_items():
 	for code, title, material_group, part_number in NEW_ITEMS:
-		if frappe.db.exists("Item", code):
+		if frappe.db.exists("Item", code) or find_item_by_name(title):
 			continue
 
 		owner = frappe.db.get_value("Item", {"material_number": cstr(part_number)}, "name")
@@ -561,16 +601,16 @@ def create_missing_items():
 		print("CREATE ITEM", code, title, part_number)
 
 
-def build_rows(spec):
+def build_rows(spec, codes):
 	rows = []
 	for name in spec["pack_materials"]:
-		rows.append({"item_code": ITEM_MAP[name], "qty": 1, "credit_factor": 1})
+		rows.append({"item_code": codes[name], "qty": 1, "credit_factor": 1})
 
 	carton = [spec["carton_box"]] + spec["carton_labels"]
 	for name in carton:
 		rows.append(
 			{
-				"item_code": ITEM_MAP[name],
+				"item_code": codes[name],
 				"qty": 1 / spec["carton_packing"],
 				"credit_factor": spec["carton_packing"],
 			}
@@ -578,7 +618,7 @@ def build_rows(spec):
 	return rows
 
 
-def upsert_group(name, spec):
+def upsert_group(name, spec, codes):
 	if frappe.db.exists("Part Number Group", name):
 		doc = frappe.get_doc("Part Number Group", name)
 		doc.set("group_list", [])
@@ -588,10 +628,10 @@ def upsert_group(name, spec):
 	doc.disabled = 0
 	doc.item_default = PRODUCT_MAP[spec["product"]]
 	doc.pack_type = spec["pack_type"]
-	doc.packaging_size = spec["size"]
+	doc.weight = spec["size"]
 	doc.item_name = frappe.db.get_value("Item", doc.item_default, "item_name")
-	doc.description = build_description(doc.item_default, doc.packaging_size, doc.pack_type)
-	for row in build_rows(spec):
+	doc.description = build_description(doc.item_default, doc.weight, doc.pack_type)
+	for row in build_rows(spec, codes):
 		doc.append("group_list", row)
 
 	if doc.is_new():

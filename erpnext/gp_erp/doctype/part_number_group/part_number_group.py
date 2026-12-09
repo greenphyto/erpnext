@@ -10,7 +10,7 @@ class PartNumberGroup(Document):
 	def validate(self):
 		self.set_credit_factor()
 		if not self.description:
-			self.description = build_description(self.item_default, self.packaging_size, self.pack_type)
+			self.description = build_description(self.item_default, self.weight, self.pack_type)
 
 	def set_credit_factor(self):
 		for row in self.group_list:
@@ -21,10 +21,10 @@ class PartNumberGroup(Document):
 				row.credit_factor = 1
 
 
-def build_description(item_default, packaging_size, pack_type):
+def build_description(item_default, weight, pack_type):
 	item_name = None
 	if item_default:
 		item_name = frappe.db.get_value("Item", item_default, "item_name") or item_default
-	size = flt(packaging_size)
+	size = flt(weight)
 	parts = [item_name, f"{size:g}g" if size else None, pack_type]
 	return " - ".join(p for p in parts if p)
