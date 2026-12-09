@@ -11,7 +11,7 @@
   "pack_type",
   "item_default",
   "item_name",
-  "packaging_size",
+  "weight",
   "column_break_4",
   "description",
   "section_break_6",
@@ -43,6 +43,7 @@
   {
    "fieldname": "pack_type",
    "fieldtype": "Link",
+   "in_global_search": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Pack Type",
@@ -62,12 +63,6 @@
    "fieldtype": "Section Break"
   },
   {
-   "description": "in Gram",
-   "fieldname": "packaging_size",
-   "fieldtype": "Float",
-   "label": "Packaging Size"
-  },
-  {
    "fetch_from": "item_default.item_name",
    "fetch_if_empty": 1,
    "fieldname": "item_name",
@@ -75,11 +70,18 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Item Name"
+  },
+  {
+   "description": "in Gram",
+   "fieldname": "weight",
+   "fieldtype": "Float",
+   "in_preview": 1,
+   "label": "Weight"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-02 12:50:57.654323",
+ "modified": "2026-12-09 12:30:29.801751",
  "modified_by": "Administrator",
  "module": "GP ERP",
  "name": "Part Number Group",

@@ -12,7 +12,7 @@ AFTER_MATERIAL_GROUP = "Labels"
 GROUP_MATERIAL_GROUP = "Part Number Group"
 GROUP_NUMBER_START = 500000
 GROUP_NUMBER_END = 599999
-SOURCE_FIELDS = ("item_default", "item_name", "packaging_size", "pack_type")
+SOURCE_FIELDS = ("item_default", "item_name", "weight", "pack_type")
 
 
 def execute():
@@ -40,7 +40,7 @@ def update_descriptions():
 		if meta.has_field("item_name") and not item_name and item_default:
 			item_name = frappe.db.get_value("Item", item_default, "item_name") or item_default
 
-		description = build_description(item_default, group.get("packaging_size"), group.get("pack_type"))
+		description = build_description(item_default, group.get("weight"), group.get("pack_type"))
 
 		values = {}
 		if meta.has_field("item_name") and (group.get("item_name") or "") != (item_name or ""):
