@@ -15,6 +15,7 @@
   "posting_time",
   "set_posting_time",
   "sync_to_foms",
+  "is_draft_record",
   "section_break_8",
   "set_warehouse",
   "section_break_22",
@@ -89,6 +90,14 @@
    "fieldname": "set_posting_time",
    "fieldtype": "Check",
    "label": "Edit Posting Date and Time"
+  },
+  {
+   "default": "0",
+   "description": "Keep all rows on save, including rows with no change. Must be unticked before submit.",
+   "fieldname": "is_draft_record",
+   "fieldtype": "Check",
+   "label": "Is Draft Record",
+   "no_copy": 1
   },
   {
    "fieldname": "sb9",

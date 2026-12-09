@@ -56,6 +56,8 @@ class StockReconciliation(StockController):
 		if not self.cost_center:
 			self.cost_center = frappe.get_cached_value("Company", self.company, "cost_center")
 		self.validate_posting_time()
+		if self._action == "submit" and self.is_draft_record:
+			frappe.throw(_("Can't use is draft record for submitted document, please untick Is Draft Record"))
 		self.remove_items_with_no_change()
 		self.validate_data()
 		self.validate_expense_account()
@@ -122,6 +124,7 @@ class StockReconciliation(StockController):
 	def remove_items_with_no_change(self):
 		"""Remove items if qty or rate is not changed"""
 		self.difference_amount = 0.0
+		keep_all = bool(self.is_draft_record)
 
 		def _changed(item):
 			item_dict = get_stock_balance_for(
@@ -133,6 +136,9 @@ class StockReconciliation(StockController):
 				and (item.valuation_rate is None or item.valuation_rate == item_dict.get("rate"))
 				and (not item.serial_no or (item.serial_no == item_dict.get("serial_nos")))
 			):
+				if keep_all:
+					item.current_qty = item_dict.get("qty")
+					item.current_valuation_rate = item_dict.get("rate")
 				return False
 			else:
 				# set default as current rates
@@ -155,6 +161,11 @@ class StockReconciliation(StockController):
 					item_dict.get("rate"), item.precision("valuation_rate")
 				)
 				return True
+
+		if keep_all:
+			for item in self.items:
+				_changed(item)
+			return
 
 		items = list(filter(lambda d: _changed(d), self.items))
 
