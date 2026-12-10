@@ -77,17 +77,17 @@ def get_columns():
 
 
 def get_conditions(filters):
-	conditions = ["gle.is_cancelled = 0", "gle.voucher_type = 'Stock Entry'"]
+	conditions = ["se.docstatus = 1", "se.work_order IS NOT NULL", "se.work_order != ''"]
 	if filters.get("company"):
-		conditions.append("gle.company = %(company)s")
-	if filters.get("from_date"):
-		conditions.append("gle.posting_date >= %(from_date)s")
-	if filters.get("to_date"):
-		conditions.append("gle.posting_date <= %(to_date)s")
+		conditions.append("se.company = %(company)s")
 	if filters.get("work_order"):
 		conditions.append("se.work_order = %(work_order)s")
 	if filters.get("production_item"):
 		conditions.append("wo.production_item = %(production_item)s")
+	if filters.get("from_date"):
+		conditions.append("DATE(wo.creation) >= %(from_date)s")
+	if filters.get("to_date"):
+		conditions.append("DATE(wo.creation) <= %(to_date)s")
 
 	return " AND ".join(conditions)
 
@@ -102,18 +102,18 @@ def get_data(filters):
 			wo.production_item,
 			gle.account,
 			gle.cost_center,
-			gle.voucher_no,
-			gle.posting_date,
+			se.name AS voucher_no,
+			se.posting_date,
 			gle.debit,
 			gle.credit,
 			se.stock_entry_type_view AS purpose
-		FROM `tabGL Entry` gle
-			INNER JOIN `tabStock Entry` se ON se.name = gle.voucher_no
+		FROM `tabStock Entry` se
 			INNER JOIN `tabWork Order` wo ON wo.name = se.work_order
+			LEFT JOIN `tabGL Entry` gle ON gle.voucher_no = se.name
+				AND gle.voucher_type = 'Stock Entry'
+				AND gle.is_cancelled = 0
 		WHERE {conditions}
-			AND se.work_order IS NOT NULL
-			AND se.work_order != ''
-		ORDER BY se.work_order, gle.posting_date, gle.creation
+		ORDER BY se.work_order, se.posting_date, se.creation, gle.creation
 		""".format(conditions=conditions),
 		filters,
 		as_dict=1,
