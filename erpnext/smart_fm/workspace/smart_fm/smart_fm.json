@@ -1,13 +1,13 @@
 {
- "activate_count_icon": 0,
  "charts": [
   {
    "chart_name": "Request Report",
    "label": "Request Report"
   }
  ],
- "content": "[{\"id\":\"ec1F-jIO5A\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Smart FM</span>\",\"col\":12}},{\"id\":\"dhi2td2O7b\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Request Report\",\"col\":12}},{\"id\":\"KwQzTV_xhR\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Your Shortcuts</b></span>\",\"col\":12}},{\"id\":\"kRElbJGgi-\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Maintenance Request\",\"col\":3}},{\"id\":\"T_ELHHUDFO\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Accident or Incident Report\",\"col\":3}},{\"id\":\"AgmTrpMCu0\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Visitor Registration\",\"col\":3}},{\"id\":\"sQwP2Ln4-Z\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Inspection Checklist\",\"col\":3}},{\"id\":\"RWvULbK__5\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Calendar</b></span>\",\"col\":12}},{\"id\":\"PJHWO3mD8P\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"ToDo Calendar\",\"col\":3}},{\"id\":\"Ca02m-kfPg\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"zvBL_ORvId\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Reports and Masters</b></span>\",\"col\":12}},{\"id\":\"aZ_aYZfJAK\",\"type\":\"card\",\"data\":{\"card_name\":\"Requests\",\"col\":4}},{\"id\":\"ZZ9XJ0Eg0e\",\"type\":\"card\",\"data\":{\"card_name\":\"Form\",\"col\":4}},{\"id\":\"KJP0ulpGyr\",\"type\":\"card\",\"data\":{\"card_name\":\"Reports\",\"col\":4}},{\"id\":\"WabTf_FsBf\",\"type\":\"card\",\"data\":{\"card_name\":\"Master\",\"col\":4}},{\"id\":\"M7lJKKCOJm\",\"type\":\"card\",\"data\":{\"card_name\":\"Calendar\",\"col\":4}}]",
- "creation": "2023-05-17 14:02:00.454211",
+ "content": "[{\"id\":\"ec1F-jIO5A\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Smart FM</span>\",\"col\":12}},{\"id\":\"dhi2td2O7b\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Request Report\",\"col\":12}},{\"id\":\"KwQzTV_xhR\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Your Shortcuts</b></span>\",\"col\":12}},{\"id\":\"kRElbJGgi-\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Maintenance Request\",\"col\":3}},{\"id\":\"T_ELHHUDFO\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Accident or Incident Report\",\"col\":3}},{\"id\":\"AgmTrpMCu0\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Visitor Registration\",\"col\":3}},{\"id\":\"sQwP2Ln4-Z\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Inspection Checklist\",\"col\":3}},{\"id\":\"RWvULbK__5\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Calendar</b></span>\",\"col\":12}},{\"id\":\"PJHWO3mD8P\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"ToDo Calendar\",\"col\":3}},{\"id\":\"FcCal7xQ2a\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Facilities Calendar\",\"col\":3}},{\"id\":\"TrCal9mK4b\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tour Calendar\",\"col\":3}},{\"id\":\"Ca02m-kfPg\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"zvBL_ORvId\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Reports and Masters</b></span>\",\"col\":12}},{\"id\":\"aZ_aYZfJAK\",\"type\":\"card\",\"data\":{\"card_name\":\"Requests\",\"col\":4}},{\"id\":\"ZZ9XJ0Eg0e\",\"type\":\"card\",\"data\":{\"card_name\":\"Form\",\"col\":4}},{\"id\":\"KJP0ulpGyr\",\"type\":\"card\",\"data\":{\"card_name\":\"Reports\",\"col\":4}},{\"id\":\"WabTf_FsBf\",\"type\":\"card\",\"data\":{\"card_name\":\"Master\",\"col\":4}}]",
+ "creation": "2026-12-10 16:52:42.929434",
+ "custom_blocks": [],
  "docstatus": 0,
  "doctype": "Workspace",
  "for_user": "",
@@ -86,8 +86,77 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Cleaning Checklist",
+   "link_count": 0,
+   "link_to": "Cleaning Checklist",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Requests",
+   "link_count": 5,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Maintenance Request",
+   "link_count": 0,
+   "link_to": "Maintenance Request",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Visitor Registration",
+   "link_count": 0,
+   "link_to": "Visitor Registration",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Key Control",
+   "link_count": 0,
+   "link_to": "Key Control",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Permit to Work",
+   "link_count": 0,
+   "link_to": "Permit to Work",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Vegetable Issue Report",
+   "link_count": 0,
+   "link_to": "Vegetable Issue Report",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Form",
-   "link_count": 7,
+   "link_count": 9,
+   "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
   },
@@ -174,91 +243,15 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Calendar",
-   "link_count": 2,
-   "onboard": 0,
-   "type": "Card Break"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Facilities Calendar",
+   "label": "Customer Complaint",
    "link_count": 0,
-   "link_to": "facilities-service-reservation/view/calendar/default",
-   "link_type": "Page",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Tour Calendar",
-   "link_count": 0,
-   "link_to": "tour-protocol-checklist/view/calendar/default",
-   "link_type": "Page",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Requests",
-   "link_count": 5,
-   "onboard": 0,
-   "type": "Card Break"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Maintenance Request",
-   "link_count": 0,
-   "link_to": "Maintenance Request",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Visitor Registration",
-   "link_count": 0,
-   "link_to": "Visitor Registration",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Key Control",
-   "link_count": 0,
-   "link_to": "Key Control",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Permit to Work",
-   "link_count": 0,
-   "link_to": "Permit to Work",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Vegetable Issue Report",
-   "link_count": 0,
-   "link_to": "Vegetable Issue Report",
+   "link_to": "Customer Complaint",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
   }
  ],
- "modified": "2026-06-26 10:30:00.000000",
+ "modified": "2026-12-10 16:54:46.699605",
  "modified_by": "Administrator",
  "module": "Smart FM",
  "name": "Smart FM",
@@ -302,6 +295,20 @@
    "label": "ToDo Calendar",
    "type": "URL",
    "url": "https://smart-fm-dev.arber.ai/app/todo/view/calendar/default"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "Calendar",
+   "label": "Facilities Calendar",
+   "link_to": "Facilities Service Reservation",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "Calendar",
+   "label": "Tour Calendar",
+   "link_to": "Tour Protocol Checklist",
+   "type": "DocType"
   },
   {
    "color": "Cyan",
