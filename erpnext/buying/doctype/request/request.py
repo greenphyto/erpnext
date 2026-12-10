@@ -6,19 +6,42 @@ from frappe.model.document import Document
 from frappe.utils import getdate, flt, cstr, cint, today
 from frappe import _
 from erpnext.controllers.foms import UOM_MAP
-from erpnext.stock.get_item_details import get_item_price
+from erpnext.stock.get_item_details import get_item_price, get_carton_detail
 from six import string_types
 import csv
 from io import StringIO
 
 class Request(Document):
 	def validate(self):
+		self.align_package_weight_and_carton()
 		self.calculate_price()
 		self.calculate_weight()
 		self.validate_date()
 		self.set_part_number_group()
 		self.export_salad_items()
 		self.validate_repeat_harvest_items()
+
+	def align_package_weight_and_carton(self):
+		for d in self.get("items"):
+			if not d.item_code or not d.uom:
+				continue
+
+			if not cint(self.non_package_item):
+				total_weight = frappe.db.get_value("Packaging", d.uom, "total_weight")
+				if total_weight is not None:
+					d.unit_weight = flt(total_weight)
+
+			if cint(d.is_carton):
+				carton = get_carton_detail(frappe._dict({
+					"customer": self.proposed_customer,
+					"item_code": d.item_code,
+					"uom": d.uom,
+					"qty": d.qty,
+				}))
+				d.carton_conversion = carton.get("carton_conversion")
+				d.carton_qty = carton.get("carton_qty")
+				d.carton_uom = carton.get("carton_uom") or d.carton_uom
+				d.packaging_item = carton.get("packaging_item") or d.packaging_item
 
 	def set_part_number_group(self):
 		for d in self.get("items"):
