@@ -110,6 +110,7 @@ class ConsignmentOrder(DeliveryNote):
 			return
 
 		conversion_factor = flt(anchor.conversion_factor) or 1
+		must_be_whole = bool(frappe.db.get_value("UOM", anchor.uom, "must_be_whole_number", cache=True))
 
 		# Always derive the required qty from the referenced Consignment Request
 		# line when available; fall back to the summed row qty otherwise.
@@ -136,6 +137,7 @@ class ConsignmentOrder(DeliveryNote):
 					# Collapse any previous split back into the anchor row.
 					self._apply_allocations(anchor, rows, [(anchor.batch_no, required_qty)], conversion_factor)
 					return
+				selected_qty = self._round_to_package(selected_qty, conversion_factor, must_be_whole)
 				if selected_qty > 0:
 					partial_batch = (anchor.batch_no, selected_qty, required_qty)
 
@@ -153,6 +155,7 @@ class ConsignmentOrder(DeliveryNote):
 			if partial_batch and batch.batch_id == partial_batch[0]:
 				continue
 			batch_qty = min(flt(batch.qty), remaining_qty)
+			batch_qty = self._round_to_package(batch_qty, conversion_factor, must_be_whole)
 			if batch_qty <= 0:
 				continue
 			allocations.append((batch.batch_id, batch_qty))
@@ -162,7 +165,7 @@ class ConsignmentOrder(DeliveryNote):
 
 		# No candidate batches cover the required qty: show a non-blocking alert
 		# (toast) only, change nothing.
-		if flt(remaining_qty) > 0 or not allocations:
+		if flt(remaining_qty) > 0.0000001 or not allocations:
 			frappe.msgprint(
 				_("Insufficient batch stock for Item {0}. Required {1}, available {2}. No changes made.").format(
 					anchor.item_code,
@@ -184,6 +187,15 @@ class ConsignmentOrder(DeliveryNote):
 			)
 
 		self._apply_allocations(anchor, rows, allocations, conversion_factor)
+
+	def _round_to_package(self, stock_qty, conversion_factor, must_be_whole):
+		# Keeps auto-batch splits in whole packages so the selling UOM qty
+		# (stock_qty / conversion_factor) never ends up fractional when the
+		# UOM is flagged "Must be Whole Number".
+		if not must_be_whole or conversion_factor <= 0:
+			return flt(stock_qty)
+		packages = int(flt(stock_qty) / conversion_factor + 1e-6)
+		return flt(packages * conversion_factor)
 
 	def _get_reference_stock_qty(self, item, conversion_factor):
 		if not item.cr_detail:
