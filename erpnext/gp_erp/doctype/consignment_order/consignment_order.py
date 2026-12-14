@@ -24,6 +24,12 @@ class ConsignmentOrder(DeliveryNote):
 		# CO is not meant to update Sales Order / Sales Invoice delivery status.
 		self.status_updater = []
 
+	def get_gl_entries(self, *args, **kwargs):
+		"""Consignment Order is an internal stock transfer only — no accounting entries.
+		Override prevents Repost Item Valuation from failing with
+		'Cost Center is mandatory' errors when it tries to regenerate GL entries."""
+		return []
+
 	def before_insert(self):
 		if not self.naming_series:
 			self.naming_series = "CON-.YYYY.-.#####"
@@ -46,6 +52,15 @@ class ConsignmentOrder(DeliveryNote):
 		self.update_current_stock()
 		self.set_status()
 
+	@frappe.whitelist()
+	def fetch_batches(self):
+		# Triggered by the "Get Batch" button. Runs FIFO batch allocation on the
+		# in-memory doc (not saved) so the user can preview/fetch batches even
+		# when the Company auto batch setting is disabled.
+		self.apply_target_warehouse_default()
+		self.set_fifo_batch_numbers(force=True)
+		return self.as_dict()
+
 	def apply_target_warehouse_default(self):
 		default_source = self.get("set_warehouse")
 		default_target = self.get("set_target_warehouse")
@@ -55,47 +70,166 @@ class ConsignmentOrder(DeliveryNote):
 			if default_target and not item.target_warehouse:
 				item.target_warehouse = default_target
 
-	def set_fifo_batch_numbers(self):
+	def set_fifo_batch_numbers(self, force=False):
+		# `force` is set when the user clicks the "Get Batch" button so the
+		# allocation runs on demand even when the Company auto batch setting is
+		# disabled. During normal validate(), it only runs if enabled.
+		auto_batch_enabled = bool(
+			self.company and frappe.db.get_value("Company", self.company, "enable_auto_batch")
+		)
+		if not auto_batch_enabled and not force:
+			return
+
+		allow_expired = auto_batch_enabled
+
+		# Group rows that originate from the same Consignment Request line so that
+		# re-running auto batch always references the ORIGINAL qty from the CR
+		# (via cr_detail), not the per-row qty of an already split allocation.
+		# This keeps the result stable when a line was previously split into 2-3
+		# rows and later needs to shrink back (e.g. 3 rows -> 2 rows -> 1 row).
+		groups = {}
+		group_order = []
 		for item in list(self.get("items")):
-			if item.batch_no:
-				expiry_date = frappe.db.get_value("Batch", item.batch_no, "expiry_date")
-				if expiry_date and expiry_date < frappe.utils.getdate():
-					item.batch_no = None
-				else:
-					continue
-			if not item.warehouse or not item.item_code:
-				continue
-			if not frappe.get_cached_value("Item", item.item_code, "has_batch_no"):
-				continue
+			key = item.cr_detail or f"__row__{item.name or id(item)}"
+			if key not in groups:
+				groups[key] = []
+				group_order.append(key)
+			groups[key].append(item)
 
-			conversion_factor = flt(item.conversion_factor) or 1
-			remaining_qty = flt(item.stock_qty or item.qty * conversion_factor)
-			batches = get_batches(item.item_code, item.warehouse, qty=remaining_qty) or []
-			allocations = []
-			for batch in batches:
-				batch_qty = min(flt(batch.qty), remaining_qty)
-				if batch_qty <= 0:
-					continue
-				allocations.append((batch.batch_id, batch_qty))
-				remaining_qty -= batch_qty
-				if remaining_qty <= 0:
-					break
+		for key in group_order:
+			rows = groups[key]
+			anchor = rows[0]
+			self._apply_fifo_for_group(anchor, rows, allow_expired, force=force)
 
-			if remaining_qty > 0:
-				frappe.msgprint(_("Insufficient batch stock for Item {0}").format(item.item_code))
+	def _apply_fifo_for_group(self, anchor, rows, allow_expired, force=False):
+		from erpnext.stock.doctype.batch.batch import get_batch_qty
+
+		if not anchor.warehouse or not anchor.item_code:
+			return
+		if not frappe.get_cached_value("Item", anchor.item_code, "has_batch_no"):
+			return
+
+		conversion_factor = flt(anchor.conversion_factor) or 1
+		must_be_whole = bool(frappe.db.get_value("UOM", anchor.uom, "must_be_whole_number", cache=True))
+
+		# Always derive the required qty from the referenced Consignment Request
+		# line when available; fall back to the summed row qty otherwise.
+		required_qty = self._get_reference_stock_qty(anchor, conversion_factor)
+		if required_qty is None:
+			required_qty = sum(
+				flt(r.stock_qty or flt(r.qty) * (flt(r.conversion_factor) or 1)) for r in rows
+			)
+		if flt(required_qty) <= 0:
+			return
+
+		# Build the full allocation plan WITHOUT mutating any row yet.
+		partial_batch = None
+		if anchor.batch_no:
+			expiry_date = frappe.db.get_value("Batch", anchor.batch_no, "expiry_date")
+			if expiry_date and expiry_date < frappe.utils.getdate() and not allow_expired:
+				partial_batch = None
+			elif not allow_expired and not force:
+				# Auto batch disabled and not a manual trigger: keep user selection.
+				return
+			else:
+				selected_qty = flt(get_batch_qty(batch_no=anchor.batch_no, warehouse=anchor.warehouse))
+				if selected_qty >= required_qty:
+					# Collapse any previous split back into the anchor row.
+					self._apply_allocations(anchor, rows, [(anchor.batch_no, required_qty)], conversion_factor)
+					return
+				selected_qty = self._round_to_package(selected_qty, conversion_factor, must_be_whole)
+				if selected_qty > 0:
+					partial_batch = (anchor.batch_no, selected_qty, required_qty)
+
+		remaining_qty = flt(required_qty)
+		allocations = []
+		if partial_batch:
+			allocations.append((partial_batch[0], partial_batch[1]))
+			remaining_qty -= partial_batch[1]
+
+		batches = (
+			get_batches(anchor.item_code, anchor.warehouse, qty=remaining_qty, allow_expired=allow_expired)
+			or []
+		)
+		for batch in batches:
+			if partial_batch and batch.batch_id == partial_batch[0]:
 				continue
+			batch_qty = min(flt(batch.qty), remaining_qty)
+			batch_qty = self._round_to_package(batch_qty, conversion_factor, must_be_whole)
+			if batch_qty <= 0:
+				continue
+			allocations.append((batch.batch_id, batch_qty))
+			remaining_qty -= batch_qty
+			if remaining_qty <= 0:
+				break
 
-			item.qty = allocations[0][1] / conversion_factor
-			item.stock_qty = allocations[0][1]
-			item.batch_no = allocations[0][0]
-			row_data = item.as_dict()
-			for field in ("name", "parent", "parentfield", "parenttype", "idx", "doctype"):
-				row_data.pop(field, None)
-			for batch_no, batch_qty in allocations[1:]:
-				new_item = self.append("items", row_data.copy())
-				new_item.qty = batch_qty / conversion_factor
-				new_item.stock_qty = batch_qty
-				new_item.batch_no = batch_no
+		# No candidate batches cover the required qty: show a non-blocking alert
+		# (toast) only, change nothing.
+		if flt(remaining_qty) > 0.0000001 or not allocations:
+			frappe.msgprint(
+				_("Insufficient batch stock for Item {0}. Required {1}, available {2}. No changes made.").format(
+					anchor.item_code,
+					flt(required_qty),
+					flt(required_qty) - flt(remaining_qty),
+				),
+				indicator="orange",
+				alert=True,
+			)
+			return
+
+		if partial_batch:
+			frappe.msgprint(
+				_("Batch {0} has only {1} qty for Item {2}. Splitting remaining qty to other batches.").format(
+					frappe.bold(partial_batch[0]), partial_batch[1], anchor.item_code
+				),
+				indicator="orange",
+				alert=True,
+			)
+
+		self._apply_allocations(anchor, rows, allocations, conversion_factor)
+
+	def _round_to_package(self, stock_qty, conversion_factor, must_be_whole):
+		# Keeps auto-batch splits in whole packages so the selling UOM qty
+		# (stock_qty / conversion_factor) never ends up fractional when the
+		# UOM is flagged "Must be Whole Number".
+		if not must_be_whole or conversion_factor <= 0:
+			return flt(stock_qty)
+		packages = int(flt(stock_qty) / conversion_factor + 1e-6)
+		return flt(packages * conversion_factor)
+
+	def _get_reference_stock_qty(self, item, conversion_factor):
+		if not item.cr_detail:
+			return None
+		cr_item = frappe.db.get_value(
+			"Consignment Request Item",
+			item.cr_detail,
+			["qty", "conversion_factor", "stock_qty"],
+			as_dict=True,
+		)
+		if not cr_item:
+			return None
+		cr_cf = flt(cr_item.conversion_factor) or conversion_factor or 1
+		return flt(cr_item.stock_qty) or flt(cr_item.qty) * cr_cf
+
+	def _apply_allocations(self, anchor, rows, allocations, conversion_factor):
+		# Reuse the anchor row for the first allocation and drop any extra split
+		# rows from a previous run so the result can grow or shrink cleanly.
+		anchor.qty = allocations[0][1] / conversion_factor
+		anchor.stock_qty = allocations[0][1]
+		anchor.batch_no = allocations[0][0]
+
+		row_data = anchor.as_dict()
+		for field in ("name", "parent", "parentfield", "parenttype", "idx", "doctype"):
+			row_data.pop(field, None)
+
+		for extra in rows[1:]:
+			self.remove(extra)
+
+		for batch_no, batch_qty in allocations[1:]:
+			new_item = self.append("items", row_data.copy())
+			new_item.qty = batch_qty / conversion_factor
+			new_item.stock_qty = batch_qty
+			new_item.batch_no = batch_no
 
 	def validate_warehouse(self):
 		# Keep standard warehouse validations (company/disabled checks).
@@ -143,6 +277,21 @@ class ConsignmentOrder(DeliveryNote):
 				if not d.target_warehouse:
 					frappe.throw(_("Destination Warehouse is required in row {0}").format(d.idx))
 
+				if not flt(d.incoming_rate) and d.warehouse:
+					d.incoming_rate = get_incoming_rate(
+						{
+							"item_code": d.item_code,
+							"warehouse": d.warehouse,
+							"posting_date": self.posting_date,
+							"posting_time": self.posting_time or nowtime(),
+							"qty": -1 * flt(d.qty),
+							"voucher_type": self.doctype,
+							"voucher_no": self.name,
+							"company": self.company,
+						},
+						raise_error_if_no_rate=False,
+					)
+
 				sl_entries.append(self.get_sle_for_source_warehouse(d))
 				sl_entries.append(self.get_sle_for_target_warehouse(d))
 
@@ -157,10 +306,11 @@ class ConsignmentOrder(DeliveryNote):
 	def on_cancel(self):
 		super(DeliveryNote, self).on_cancel()
 		self.update_stock_ledger()
-		# Internal transfer only: no accounting ledger.
+		# Reverse GL entries created during submit/repost (perpetual inventory).
+		# DeliveryNote.on_cancel normally calls this, but we skip it via super().
+		self.make_gl_entries_on_cancel()
 		self.repost_future_sle_and_gle()
 		self.ignore_linked_doctypes = ("GL Entry", "Stock Ledger Entry", "Repost Item Valuation")
-		self.update_consignment_request_status()
 
 	def update_consignment_request_status(self):
 		if not self.consignment_request:
