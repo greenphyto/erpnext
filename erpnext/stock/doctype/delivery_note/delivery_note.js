@@ -403,7 +403,19 @@ erpnext.stock.DeliveryNoteController = class DeliveryNoteController extends erpn
 								per_delivered: ["<", 99.99],
 								company: me.frm.doc.company,
 								project: me.frm.doc.project || undefined,
-							}
+							},
+							// Rows from the Sales Order that are already in this
+							// draft (by their Sales Order Item row name) are
+							// skipped on the server side, so re-selecting the
+							// same Sales Order only brings in the rows that are
+							// still missing instead of blocking everything or
+							// duplicating rows already brought in.
+							skip_already_selected_check: true,
+							args: {
+								existing_so_details: (me.frm.doc.items || [])
+									.filter((d) => d.so_detail)
+									.map((d) => d.so_detail),
+							},
 						})
 					}, __("Get Items From"));
 			}
