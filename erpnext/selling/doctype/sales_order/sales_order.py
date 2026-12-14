@@ -849,6 +849,13 @@ def make_project(source_name, target_doc=None):
 from erpnext.accounts.custom.address import get_customer_shipping_address
 @frappe.whitelist()
 def make_delivery_note(source_name, target_doc=None, skip_item_mapping=False):
+	if isinstance(skip_item_mapping, dict):
+		# frappe.model.mapper.map_docs (used by erpnext.utils.map_current_doc)
+		# always forwards its `args` as the 3rd positional argument, landing
+		# here instead of in `frappe.flags.args`
+		frappe.flags.args = frappe._dict(skip_item_mapping)
+		skip_item_mapping = False
+
 	def set_missing_values(source, target):
 		target.run_method("set_missing_values")
 		target.run_method("set_po_nos")
@@ -924,6 +931,12 @@ def make_delivery_note(source_name, target_doc=None, skip_item_mapping=False):
 			# make_mapped_doc sets js `args` into `frappe.flags.args`
 			if frappe.flags.args and frappe.flags.args.delivery_dates:
 				if cstr(doc.delivery_date) not in frappe.flags.args.delivery_dates:
+					return False
+			# skip Sales Order Item rows already present in the target
+			# Delivery Note draft, so re-running "Get Items From > Sales Order"
+			# only brings in rows that are still missing
+			if frappe.flags.args and frappe.flags.args.existing_so_details:
+				if doc.name in frappe.flags.args.existing_so_details:
 					return False
 			return abs(doc.delivered_qty) < abs(doc.qty) and doc.delivered_by_supplier != 1
 

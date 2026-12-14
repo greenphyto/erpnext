@@ -124,7 +124,7 @@ class StockReconciliation(StockController):
 	def remove_items_with_no_change(self):
 		"""Remove items if qty or rate is not changed"""
 		self.difference_amount = 0.0
-		keep_all = bool(self.is_draft_record)
+		keep_all = bool(self.get("is_draft_record"))
 
 		def _changed(item):
 			item_dict = get_stock_balance_for(

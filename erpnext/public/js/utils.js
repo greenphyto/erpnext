@@ -651,52 +651,6 @@ erpnext.utils.map_current_doc = function(opts) {
 			if(!cur_frm.doc.items[0].item_code) {
 				cur_frm.doc.items = cur_frm.doc.items.splice(1);
 			}
-
-			// find the doctype of the items table
-			var items_doctype = frappe.meta.get_docfield(cur_frm.doctype, 'items').options;
-
-			// find the link fieldname from items table for the given
-			// source_doctype
-			var link_fieldname = null;
-			frappe.get_meta(items_doctype).fields.forEach(function(d) {
-				if(d.options===opts.source_doctype) link_fieldname = d.fieldname; });
-
-			// search in existing items if the source_name is already set and full qty fetched
-			var already_set = false;
-			var item_qty_map = {};
-
-			$.each(cur_frm.doc.items, function(i, d) {
-				opts.source_name.forEach(function(src) {
-					if(d[link_fieldname]==src) {
-						already_set = true;
-						if (item_qty_map[d.item_code])
-							item_qty_map[d.item_code] += flt(d.qty);
-						else
-							item_qty_map[d.item_code] = flt(d.qty);
-					}
-				});
-			});
-
-			if(already_set) {
-				opts.source_name.forEach(function(src) {
-					frappe.model.with_doc(opts.source_doctype, src, function(r) {
-						var source_doc = frappe.model.get_doc(opts.source_doctype, src);
-						$.each(source_doc.items || [], function(i, row) {
-							if(row.qty > flt(item_qty_map[row.item_code])) {
-								already_set = false;
-								return false;
-							}
-						})
-					})
-
-					if(already_set) {
-						frappe.msgprint(__("You have already selected items from {0} {1}",
-							[opts.source_doctype, src]));
-						return;
-					}
-
-				})
-			}
 		}
 
 		return frappe.call({
@@ -718,6 +672,74 @@ erpnext.utils.map_current_doc = function(opts) {
 					cur_frm.refresh();
 				}
 			}
+		});
+	}
+
+	function check_and_map() {
+		// callers that already filter out previously fetched rows on their own
+		// (e.g. by passing the already selected rows to the mapper method) can
+		// skip this generic, item_code based "already selected" guard.
+		if (opts.skip_already_selected_check) {
+			return _map();
+		}
+
+		if(!($.isArray(cur_frm.doc.items) && cur_frm.doc.items.length > 0)) {
+			return _map();
+		}
+
+		// find the doctype of the items table
+		var items_doctype = frappe.meta.get_docfield(cur_frm.doctype, 'items').options;
+
+		// find the link fieldname from items table for the given
+		// source_doctype
+		var link_fieldname = null;
+		frappe.get_meta(items_doctype).fields.forEach(function(d) {
+			if(d.options===opts.source_doctype) link_fieldname = d.fieldname; });
+
+		// search in existing items if the source_name is already set and full qty fetched
+		var already_set = false;
+		var item_qty_map = {};
+
+		$.each(cur_frm.doc.items, function(i, d) {
+			opts.source_name.forEach(function(src) {
+				if(d[link_fieldname]==src) {
+					already_set = true;
+					if (item_qty_map[d.item_code])
+						item_qty_map[d.item_code] += flt(d.qty);
+					else
+						item_qty_map[d.item_code] = flt(d.qty);
+				}
+			});
+		});
+
+		if (!already_set) {
+			return _map();
+		}
+
+		// wait for every source doc to load before deciding whether everything
+		// was already fully brought in, instead of checking this synchronously
+		// right after firing off the (async) with_doc calls
+		var checks = opts.source_name.map(function(src) {
+			return frappe.model.with_doc(opts.source_doctype, src).then(function() {
+				var source_doc = frappe.model.get_doc(opts.source_doctype, src);
+				var fully_fetched = true;
+				$.each(source_doc.items || [], function(i, row) {
+					if(row.qty > flt(item_qty_map[row.item_code])) {
+						fully_fetched = false;
+						return false;
+					}
+				});
+				return fully_fetched;
+			});
+		});
+
+		return Promise.all(checks).then(function(results) {
+			if (results.every(Boolean)) {
+				frappe.msgprint(__("You have already selected items from {0} {1}",
+					[opts.source_doctype, opts.source_name.join(", ")]));
+				return;
+			}
+			return _map();
 		});
 	}
 
@@ -756,12 +778,12 @@ erpnext.utils.map_current_doc = function(opts) {
 					return;
 				}
 				opts.source_name = values;
-				opts.args = args;
+				opts.args = Object.assign({}, opts.args, args);
 				if (opts.allow_child_item_selection) {
 					// args contains filtered child docnames
 				}
 				d.dialog.hide();
-				_map();
+				check_and_map();
 			},
 		});
 
@@ -770,7 +792,7 @@ erpnext.utils.map_current_doc = function(opts) {
 
 	if (opts.source_name) {
 		opts.source_name = [opts.source_name];
-		_map();
+		check_and_map();
 	}
 }
 
