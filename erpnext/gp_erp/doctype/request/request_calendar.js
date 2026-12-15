@@ -55,7 +55,7 @@ frappe.views.calendar["Request"] = {
 		slotMaxTime: "20:00:00",
 		axisFormat: 'HH:mm',
 	},
-	get_events_method: "erpnext.buying.doctype.request.request.get_events",
+	get_events_method: "erpnext.gp_erp.doctype.request.request.get_events",
 	hide_sidebar: true,
 };
 
@@ -414,7 +414,7 @@ class RequestCards {
 	get_data(filters) {
 		return new Promise((resolve, reject) => {
 			frappe.call({
-				method: "erpnext.buying.doctype.request.request.get_request_items",
+				method: "erpnext.gp_erp.doctype.request.request.get_request_items",
 				args: {
 					filters: filters
 				},

@@ -1,7 +1,7 @@
 // Copyright (c) 2024, Frappe Technologies Pvt. Ltd. and contributors
 // For license information, please see license.txt
 
-{% include 'erpnext/selling/sales_common.js' %}
+erpnext.sales_common.setup_selling_controller();
 
 frappe.ui.form.on("Request", {
 	quantity: function (frm) {
@@ -117,7 +117,7 @@ frappe.ui.form.on("Request", {
 		frappe.dom.freeze(__("Fetching tray data..."));
 
 		frappe.call({
-			method: "erpnext.buying.doctype.request.request.fetch_tray_data",
+			method: "erpnext.gp_erp.doctype.request.request.fetch_tray_data",
 			args: {
 				item_codes: item_codes
 			},
@@ -125,7 +125,7 @@ frappe.ui.form.on("Request", {
 				frappe.dom.unfreeze();
 				if (r.message) {
 					frappe.call({
-						method: "erpnext.buying.doctype.request.request.generate_tray_data_html",
+						method: "erpnext.gp_erp.doctype.request.request.generate_tray_data_html",
 						args: {
 							tray_data_list: r.message
 						},
@@ -159,14 +159,14 @@ frappe.ui.form.on("Request Items", {
 
 		if (item_codes.length) {
 			frappe.call({
-				method: "erpnext.buying.doctype.request.request.fetch_tray_data",
+				method: "erpnext.gp_erp.doctype.request.request.fetch_tray_data",
 				args: {
 					item_codes: item_codes
 				},
 				callback: function(r) {
 					if (r.message) {
 						frappe.call({
-							method: "erpnext.buying.doctype.request.request.generate_tray_data_html",
+							method: "erpnext.gp_erp.doctype.request.request.generate_tray_data_html",
 							args: {
 								tray_data_list: r.message
 							},
@@ -191,7 +191,7 @@ function update_weight(frm) {
 erpnext.selling.RequestController = class RequestController extends erpnext.selling.SellingController {
 	make_sales_order(frm){
 		frappe.call({
-			method:"erpnext.buying.doctype.request.request.create_sales_order",
+			method:"erpnext.gp_erp.doctype.request.request.create_sales_order",
 			args:{
 				request_name:frm.doc.name
 			},
@@ -362,7 +362,7 @@ erpnext.utils.update_child_items_request = function(opts) {
 		primary_action: function() {
 			const trans_items = this.get_values()["trans_items"].filter((item) => !!item.item_code);
 			frappe.call({
-				method: 'erpnext.buying.doctype.request.request.update_request',
+				method: 'erpnext.gp_erp.doctype.request.request.update_request',
 				freeze: true,
 				args: {
 					request_no: frm.doc.name, 

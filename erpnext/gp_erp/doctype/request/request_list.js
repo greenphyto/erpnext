@@ -127,7 +127,7 @@ function open_bulk_upload_dialog(listview) {
         frappe.dom.freeze(__("Parsing CSV..."));
 
         frappe.call({
-            method: "erpnext.buying.doctype.request.request.parse_forecast_upload",
+            method: "erpnext.gp_erp.doctype.request.request.parse_forecast_upload",
             args: {
                 csv_content: content
             },
@@ -368,7 +368,7 @@ function open_bulk_upload_dialog(listview) {
         frappe.dom.freeze(__("Generating Requests..."));
 
         frappe.call({
-            method: "erpnext.buying.doctype.request.request.generate_bulk_requests",
+            method: "erpnext.gp_erp.doctype.request.request.generate_bulk_requests",
             args: {
                 groups: JSON.stringify(data.groups),
                 edits: JSON.stringify(edits),

@@ -558,7 +558,7 @@ def update_request(request_no, items, delivery_date=""):
 @frappe.whitelist()
 def fetch_tray_data(item_codes):
 	"""Fetch tray config from FOMS for given item codes"""
-	from erpnext.foms.doctype.foms_integration_settings.foms_integration_settings import FomsAPI
+	from erpnext.gp_erp.doctype.foms_integration_settings.foms_integration_settings import FomsAPI
 
 	if isinstance(item_codes, string_types):
 		item_codes = json.loads(item_codes)
