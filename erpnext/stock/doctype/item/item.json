@@ -185,7 +185,7 @@
    "fieldname": "item_name",
    "fieldtype": "Data",
    "in_global_search": 1,
-   "label": "Item Name",
+   "label": "Item Category",
    "oldfieldname": "item_name",
    "oldfieldtype": "Data",
    "search_index": 1

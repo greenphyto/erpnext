@@ -13,6 +13,8 @@ def get_data():
 			"Product Bundle": "new_item_code",
 			"BOM": "item",
 			"Batch": "item",
+			"Part Number Group": "item_code",
+			"Part Number Settings": "code",
 		},
 		"transactions": [
 			{"label": _("Groups"), "items": ["BOM", "Product Bundle", "Item Alternative"]},
@@ -29,8 +31,12 @@ def get_data():
 					"Purchase Invoice",
 				],
 			},
-			{"label": _("Manufacture"), "items": ["Production Plan", "Work Order", "Item Manufacturer"]},
+			{"label": _("Manufacture"), "items": [
+				"Request", "Production Plan", "Work Order", "Item Manufacturer"
+			]},
 			{"label": _("Traceability"), "items": ["Serial No", "Batch"]},
 			{"label": _("Stock Movement"), "items": ["Stock Entry", "Stock Reconciliation"]},
+			{"label": _("E-commerce"), "items": ["Website Item"]},
+			{"label": _("Part Number"), "items": ["Part Number Group", "Part Number Settings"]},
 		],
 	}
