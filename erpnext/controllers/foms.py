@@ -1526,6 +1526,10 @@ def _update_foms_stock_recon(log, api=None):
 			success += 1
 			continue
 
+		if flt(d.quantity_difference) <= 0:
+			success += 1
+			continue
+
 		item_id = frappe.db.get_value("Item", d.item_code, "foms_raw_id", debug=0)
 		batch_id = frappe.db.get_value("Batch", d.batch_no, "foms_id")
 		qty_adjust = flt(d.quantity_difference)
