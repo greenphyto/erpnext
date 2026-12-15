@@ -5,8 +5,10 @@
 Report for daily accumulation broker vs stock
 """
 
+import itertools
+
 import frappe
-from frappe.utils import flt
+from frappe.utils import flt, cint
 from frappe import _
 
 def execute(filters=None):
@@ -44,63 +46,113 @@ class Report():
 		}
 
 	def set_condition(self):
-		self.cond = ""
+		self.cond_dn = ""
+		self.cond_so = ""
 		if self.filters.company:
-			self.cond += " and dn.company = %(company)s "
+			self.cond_dn += " and dn.company = %(company)s "
+			self.cond_so += " and so.company = %(company)s "
 		if self.filters.date:
-			self.cond += " and dn.delivery_date = %(date)s "
+			self.cond_dn += " and dn.delivery_date = %(date)s "
+			self.cond_so += " and so.delivery_date = %(date)s "
 		if self.filters.status and self.filters.status != "All":
 			if self.filters.status == "Draft":
-				self.cond += " and dn.docstatus = 0 "
+				self.cond_dn += " and dn.docstatus = 0 "
+				self.cond_so += " and so.docstatus = 0 "
 			elif self.filters.status == "Submitted":
-				self.cond += " and dn.docstatus = 1 "
+				self.cond_dn += " and dn.docstatus = 1 "
+				self.cond_so += " and so.docstatus = 1 "
 
-		# self.group_by = "outlet_name"
-		self.group_by = "dn.name"
 		if self.filters.view_type == "Delivery Note":
 			self.row_map['pic'] = {"outlets":"Outlets"}
 			
 	
 	def get_data(self):
-		# Fetch transaction data by joining Item table with the parent Delivery Note table
-		# We use dn.customer as the field that holds the outlet/customer name
-		self.raw_data = frappe.db.sql("""
-			SELECT t.* from (SELECT 
-				dni.item_code,
-				dn.docstatus,
-				dn.customer,
-				dn.contact_display,
-				dn.name as delivery_note,
-				dn.is_marketing,
-				IFNULL(a.outlet_name, dn.customer) AS outlet_name,
-				SUM(CASE WHEN dn.is_return = 0 THEN dni.qty ELSE 0 END) AS total_qty,
-				ABS(SUM(CASE WHEN dn.is_return = 1 THEN dni.qty ELSE 0 END)) AS total_qty_return,
-				b.actual_qty / p.total_weight AS stock_qty
-			FROM
-				`tabDelivery Note Item` dni
-					INNER JOIN
-				`tabDelivery Note` dn ON dni.parent = dn.name
-					INNER JOIN
-				`tabAddress` a ON a.name = dn.shipping_address_name
-					INNER JOIN
-				`tabItem` i ON i.name = dni.item_code
-					INNER JOIN
-				`tabBin` b ON b.item_code = dni.item_code
-					AND b.warehouse = 'Finished Goods - GPL'
-					INNER JOIN
-				`tabPackaging` p ON p.name = i.default_packaging
-			WHERE
-				dn.docstatus != 2 
-					AND dn.is_giveaway = 0
-					AND dn.is_donation = 0
-					AND dn.is_production = 0					
-					AND dn.is_pledge = 0
-					AND dn.customer != 'Marketing'
-					{}
-			GROUP BY dni.item_code , {}) t order by t.outlet_name asc
-		""".format(self.cond, self.group_by), self.filters, as_dict=1, debug=0)
+		dn_data = []
+		so_data = []
 
-		processed_data = {}
+		# DO (normal), DON (Donation) and Employee (giveaway) are all Delivery Note rows,
+		# distinguished by the header-level is_donation/is_giveaway flags
+		# Note: an unticked Check filter is dropped entirely by the client (falsy values
+		# are not sent), so a missing key here always means "off", never "on".
+		kind_cond = []
+		if cint(self.filters.get("show_do", 0)):
+			kind_cond.append("(dn.is_donation = 0 AND dn.is_giveaway = 0)")
+		if cint(self.filters.get("show_don", 0)):
+			kind_cond.append("(dn.is_donation = 1)")
+		if cint(self.filters.get("show_employee", 0)):
+			kind_cond.append("(dn.is_giveaway = 1)")
+
+		if kind_cond:
+			# Fetch transaction data from Delivery Note (normal, Donation and Employee/giveaway)
+			# dn.outlet_name is fetched from the shipping address already, so no Address join is needed
+			dn_data = frappe.db.sql("""
+				SELECT t.* from (SELECT 
+					dni.item_code,
+					dn.docstatus,
+					dn.customer,
+					dn.contact_display,
+					dn.name as delivery_note,
+					'delivery-note' as source_route,
+					dn.is_marketing,
+					IFNULL(dn.outlet_name, dn.customer) AS outlet_name,
+					SUM(CASE WHEN dn.is_return = 0 THEN dni.qty ELSE 0 END) AS total_qty,
+					ABS(SUM(CASE WHEN dn.is_return = 1 THEN dni.qty ELSE 0 END)) AS total_qty_return,
+					b.actual_qty / p.total_weight AS stock_qty
+				FROM
+					`tabDelivery Note Item` dni
+						INNER JOIN
+					`tabDelivery Note` dn ON dni.parent = dn.name
+						INNER JOIN
+					`tabItem` i ON i.name = dni.item_code
+						INNER JOIN
+					`tabBin` b ON b.item_code = dni.item_code
+						AND b.warehouse = 'Finished Goods - GPL'
+						INNER JOIN
+					`tabPackaging` p ON p.name = i.default_packaging
+				WHERE
+					dn.docstatus != 2 
+						AND dn.is_production = 0					
+						AND dn.is_pledge = 0
+						AND dn.customer != 'Marketing'
+						AND ({})
+						{}
+				GROUP BY dni.item_code , dn.name) t
+			""".format(" OR ".join(kind_cond), self.cond_dn), self.filters, as_dict=1, debug=0)
+
+		if cint(self.filters.get("show_so", 0)):
+			# Fetch transaction data from Sales Order (draft and submitted, not yet split into a DN)
+			so_data = frappe.db.sql("""
+				SELECT t.* from (SELECT 
+					soi.item_code,
+					so.docstatus,
+					so.customer,
+					so.contact_display,
+					so.name as delivery_note,
+					'sales-order' as source_route,
+					0 as is_marketing,
+					IFNULL(so.outlet_name, so.customer) AS outlet_name,
+					SUM(soi.qty) AS total_qty,
+					0 AS total_qty_return,
+					b.actual_qty / p.total_weight AS stock_qty
+				FROM
+					`tabSales Order Item` soi
+						INNER JOIN
+					`tabSales Order` so ON soi.parent = so.name
+						INNER JOIN
+					`tabItem` i ON i.name = soi.item_code
+						INNER JOIN
+					`tabBin` b ON b.item_code = soi.item_code
+						AND b.warehouse = 'Finished Goods - GPL'
+						INNER JOIN
+					`tabPackaging` p ON p.name = i.default_packaging
+				WHERE
+					so.docstatus != 2
+						AND so.customer != 'Marketing'
+						{}
+				GROUP BY soi.item_code , so.name) t
+			""".format(self.cond_so), self.filters, as_dict=1, debug=0)
+
+		self.raw_data = sorted(dn_data + so_data, key=lambda d: d.outlet_name or "")
 
 	def setup_columns(self):
 		# Define static (fixed) columns first
@@ -110,6 +162,7 @@ class Report():
 
 		self.columns = [
 			{"fieldname": "outlets",   "label": _(label),    "fieldtype": "Data", "width": 120, "options": ""},
+			{"fieldname": "part_number_group",   "label": _("Part Number Group"),    "fieldtype": "Data", "width": 150, "options": ""},
 		]
 		
 		# Dynamically append columns based on the list of outlets
@@ -139,6 +192,8 @@ class Report():
 					self.row_map['dn'][key] = d.delivery_note
 					key_status = f"{key}_status"
 					self.row_map['dn'][key_status] = d.docstatus
+					key_route = f"{key}_route"
+					self.row_map['dn'][key_route] = d.source_route
 				self.outlet_names.append(key)			
 				
 
@@ -197,28 +252,17 @@ class Report():
 		key = frappe.scrub(text)
 		if dn_name not in self.dn_key:
 			if key in self.outlet_names:
-				for d in range(2,10):
+				for d in itertools.count(2):
 					temp = text + f" #{d}"
 					key = frappe.scrub(temp)
 					if key not in self.outlet_names:
-						self.dn_key[dn_name] = {"key":key, "text":text}
+						self.dn_key[dn_name] = {"key":key, "text":temp}
 						return key, temp
 			else:
 				self.dn_key[dn_name] = {"key":key, "text":text}
 				return key, text
 		else:
-			if key in self.outlet_names:
-				if dn_name in self.dn_key:
-					return self.dn_key[dn_name]['key'], self.dn_key[dn_name]['text']
-
-				for d in range(2,10):
-					text += f" #{d}"
-					key = frappe.scrub(text)
-					if key not in self.outlet_names:
-						self.dn_key[dn_name] = {"key":key, "text":text}
-						return key, text
-			else:
-				return self.dn_key[dn_name]['key'], self.dn_key[dn_name]['text']
+			return self.dn_key[dn_name]['key'], self.dn_key[dn_name]['text']
 	
 	def get_item_name(self, text):
 		return text
