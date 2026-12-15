@@ -34,7 +34,8 @@ class ItemGP(Item):
         self.validate_description()
         self.add_default_uom_in_conversion_factor_table()
         self.validate_conversion_factor()
-        self.set_opening_stock()
+        if self.opening_stock:
+            self.set_opening_stock()
         self.validate_item_type()
         self.validate_naming_series()
         self.check_for_active_boms()
