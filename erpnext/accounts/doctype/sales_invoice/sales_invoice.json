@@ -48,6 +48,10 @@
   "price_list_currency",
   "plc_conversion_rate",
   "ignore_pricing_rule",
+  "non_package_item",
+  "non_stock_item",
+  "col_break_46",
+  "is_carton_order",
   "items_section",
   "scan_barcode",
   "update_stock",
@@ -2188,6 +2192,29 @@
    "fieldtype": "Data",
    "is_virtual": 1,
    "label": "Last Scanned Warehouse"
+  },
+  {
+   "default": "0",
+   "fieldname": "non_package_item",
+   "fieldtype": "Check",
+   "label": "Non Package Item"
+  },
+  {
+   "default": "0",
+   "fieldname": "non_stock_item",
+   "fieldtype": "Check",
+   "label": "Non Stock Item"
+  },
+  {
+   "fieldname": "col_break_46",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.non_stock_item == 0 && doc.non_package_item == 0",
+   "fieldname": "is_carton_order",
+   "fieldtype": "Check",
+   "label": "Is Carton Order"
   }
  ],
  "grid_page_length": 50,
