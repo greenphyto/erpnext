@@ -14,6 +14,7 @@
   "posting_date",
   "posting_time",
   "set_posting_time",
+  "foms_sync_no",
   "section_break_8",
   "set_warehouse",
   "section_break_22",
@@ -31,7 +32,6 @@
   "accounting_dimensions_section",
   "cost_center",
   "dimension_col_break",
-  "foms_sync_no",
   "foms_section",
   "sync_percent",
   "reff_id"

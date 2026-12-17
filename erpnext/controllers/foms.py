@@ -1545,22 +1545,31 @@ def _update_foms_stock_recon(log, api=None):
 		api = FomsAPI()
 
 	doc = frappe.get_doc("Stock Reconciliation", log.docname)
+
+	def resolve_log(reason=""):
+		# nothing to push to FOMS for this log, close it out instead of leaving it stuck "Pending"
+		update_success([{"log": log.name, "request": reason}])
+
 	if not is_allowed_foms_company(doc=doc):
+		resolve_log("Company not enabled for FOMS sync")
 		return
 
 	if cint(doc.get("foms_sync_no")):
+		resolve_log("Don't Sync to FOMS is checked")
 		return
 	
 	farm_id = get_farm_id()
 	api.log = log
 
 	success = 0
+	synced_any = False
 	for d in doc.get("items"):
 		if d.item_group != "Raw Material":
 			success += 1
 			continue
 		
 		if d.foms_sync:
+			success += 1
 			continue
 
 		item_id = frappe.db.get_value("Item", d.item_code, "foms_raw_id", debug=0)
@@ -1571,12 +1580,16 @@ def _update_foms_stock_recon(log, api=None):
 			qty_adjust = -1 * qty_adjust
 			reason = f"[Cancel] Stock Recon {doc.name} from ERP"
 		res = api.update_batch_recon(item_id, batch_id, qty_adjust, reason)
+		synced_any = True
 		if res:
 			d.db_set("foms_sync", 1)
 			success += 1
 	
-	doc.sync_percent = success/len(doc.get("items"))*100
+	doc.sync_percent = success/len(doc.get("items"))*100 if doc.get("items") else 100
 	doc.db_update()
+
+	if not synced_any:
+		resolve_log("No new Raw Material items pending sync")
 
 def create_raw_material(log):
 	name = frappe.get_value("Item", log.get("rawMaterialRefNo"))

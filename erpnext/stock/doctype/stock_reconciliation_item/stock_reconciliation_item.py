@@ -24,6 +24,7 @@ class StockReconciliationItem(Document):
 		current_serial_and_batch_bundle: DF.Link | None
 		current_serial_no: DF.LongText | None
 		current_valuation_rate: DF.Currency
+		foms_sync: DF.Check
 		has_item_scanned: DF.Data | None
 		item_code: DF.Link
 		item_group: DF.Link | None

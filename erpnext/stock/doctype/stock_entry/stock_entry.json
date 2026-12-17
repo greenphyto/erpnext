@@ -8,6 +8,7 @@
  "engine": "InnoDB",
  "field_order": [
   "stock_entry_details_tab",
+  "stock_entry_type_view",
   "naming_series",
   "stock_entry_type",
   "outgoing_stock_entry",
@@ -88,7 +89,6 @@
   "credit_note",
   "is_return",
   "tab_connections",
-  "stock_entry_type_view",
   "request_no",
   "from_supplier",
   "foms_id",
@@ -117,6 +117,7 @@
  ],
  "fields": [
   {
+   "fetch_from": "stock_entry_type_view.series",
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Series",
@@ -125,18 +126,27 @@
    "oldfieldtype": "Select",
    "options": "MAT-STE-.YYYY.-",
    "print_hide": 1,
+   "read_only": 1,
    "reqd": 1,
    "set_only_once": 1
   },
   {
+   "fetch_from": "stock_entry_type_view.purpose",
    "fieldname": "stock_entry_type",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Stock Entry Type",
+   "options": "Stock Entry Type",
+   "search_index": 1
+  },
+  {
+   "fieldname": "stock_entry_type_view",
    "fieldtype": "Link",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Stock Entry Type",
    "options": "Stock Entry Type",
-   "reqd": 1,
-   "search_index": 1
+   "reqd": 1
   },
   {
    "depends_on": "eval:doc.purpose == 'Material Transfer'",
@@ -829,15 +839,6 @@
    "read_only": 1
   },
   {
-   "fieldname": "stock_entry_type_view",
-   "fieldtype": "Link",
-   "in_list_view": 1,
-   "in_standard_filter": 1,
-   "label": "Stock Entry Type",
-   "options": "Stock Entry Type",
-   "reqd": 1
-  },
-  {
    "fieldname": "request_no",
    "fieldtype": "Data",
    "label": "Request No",
@@ -983,6 +984,6 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "title_field": "stock_entry_type",
+ "title_field": "stock_entry_type_view",
  "track_changes": 1
 }
