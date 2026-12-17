@@ -7,8 +7,10 @@ from frappe.utils.user import is_website_user
 __version__ = "15.95.2"
 
 from erpnext import naming_overrides
+from erpnext.gp_erp.report_pacthing import report_override
 
 naming_overrides.apply()
+report_override.apply()
 
 
 def get_default_company(user=None):

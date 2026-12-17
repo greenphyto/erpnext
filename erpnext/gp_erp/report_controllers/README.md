@@ -41,8 +41,11 @@ resolve to this module instead of the original one.
 - Reports not listed in `registry.py` are completely unaffected — the
   patch falls back to Frappe's original path resolution.
 
-## Planned implementation
+## Implemented
 
-Empty for now. First candidate: `delivery_note_trends.py` (see
-`gp_erp/OVERIDE_PLAN_v14.md`, section 4, for full rationale). `registry.py`
-itself also not yet created — create it together with the first override.
+- `registry.py` — maps report names to override module paths.
+- `stock_ledger.py` — fixes an upstream bug where the "Items" filter
+  (`MultiSelectList`, i.e. a list) is compared with `==` instead of
+  `isin` in `get_items()`, producing invalid SQL when an item is
+  selected. Monkey-patches `get_items` on the original module and
+  delegates to the original `execute()`.
