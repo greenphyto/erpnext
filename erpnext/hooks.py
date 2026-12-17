@@ -119,7 +119,10 @@ override_doctype_class = {
     "Packing Slip": "erpnext.gp_erp.controllers.stock.packing_slip.PackingSlipGP",
 }
 
-override_whitelisted_methods = {"frappe.www.contact.send_message": "erpnext.templates.utils.send_message"}
+override_whitelisted_methods = {
+	"frappe.www.contact.send_message": "erpnext.templates.utils.send_message",
+	"erpnext.stock.doctype.delivery_note.delivery_note.make_sales_invoice": "erpnext.gp_erp.controllers.stock.delivery_note.make_sales_invoice",
+}
 
 welcome_email = "erpnext.setup.utils.welcome_email"
 

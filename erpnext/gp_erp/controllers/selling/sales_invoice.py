@@ -18,6 +18,9 @@ class SalesInvoiceGP(SalesInvoice):
         parent_before_validate = getattr(super(SalesInvoiceGP, self), "before_validate", None)
         if callable(parent_before_validate):
             parent_before_validate()
+        lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+        if lazada_customer and self.customer == lazada_customer:
+            self.is_lazada_order = 1
         self.set_lazada_warehouse()
 
     def validate(self):
@@ -39,6 +42,19 @@ class SalesInvoiceGP(SalesInvoice):
         self.naming_series = "LAZ-INV.###./.YYYY"
         self.set_warehouse = frappe.db.get_single_value("Lazada Settings", "default_warehouse")
         self.update_stock = 1
+        # items mapped from a Delivery Note inherit the DN's own (source) warehouse by
+        # default; force them back to the Lazada warehouse, which is where the stock
+        # physically is after the DN moved it there.
+        if self.set_warehouse:
+            for item in self.items:
+                item.warehouse = self.set_warehouse
+
+    def validate_delivery_note(self):
+        if self.is_lazada_order:
+            # update_stock against a Delivery Note is expected for Lazada: the DN moves
+            # stock into the Lazada warehouse, this invoice moves it back out as a sale.
+            return
+        super(SalesInvoiceGP, self).validate_delivery_note()
 
     def before_insert(self):
         parent_before_insert = getattr(super(SalesInvoiceGP, self), "before_insert", None)

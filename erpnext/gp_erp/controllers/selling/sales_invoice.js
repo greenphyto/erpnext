@@ -97,3 +97,75 @@ frappe.ui.form.on("Sales Taxes and Charges", {
         frm.cscript.set_cost_center(frm, cdt, cdn, "account_head");
     }
 });
+
+// Replace delivery_note_btn (not additive: see gp_erp/controllers/README.md).
+// Adds back "Group same item and UOM" (group_same_item_uom) support, and
+// stops the customer filter from being clobbered by MultiSelectDialog's
+// setter-field re-read (frappe.ui.form.MultiSelectDialog#get_filters_from_setters
+// overwrites the filter from get_query() with the setter field's live value,
+// which is still empty on first render) by not exposing customer as an
+// editable setter field — it's already fixed via get_query() below.
+frappe.after_ajax(() => {
+    if (erpnext.accounts && erpnext.accounts.SalesInvoiceController) {
+        erpnext.accounts.SalesInvoiceController.prototype.delivery_note_btn = function () {
+            var me = this;
+            this.$delivery_note_btn = this.frm.add_custom_button(__("Delivery Note"), function () {
+                erpnext.utils.map_current_doc({
+                    method: "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_invoice",
+                    source_doctype: "Delivery Note",
+                    target: me.frm,
+                    date_field: "posting_date",
+                    setters: [{
+                        fieldtype: "Link",
+                        label: __("Customer"),
+                        options: "Customer",
+                        fieldname: "customer",
+                        default: me.frm.doc.customer || undefined,
+                        read_only: 1,
+                        no_filter: true,
+                    }],
+                    get_query: function () {
+                        var filters = {
+                            docstatus: 1,
+                            company: me.frm.doc.company,
+                            is_return: 0,
+                        };
+                        if (me.frm.doc.customer) filters["customer"] = me.frm.doc.customer;
+                        return {
+                            query: "erpnext.controllers.queries.get_delivery_notes_to_be_billed",
+                            filters: filters,
+                        };
+                    },
+                    allow_child_item_selection: true,
+                    child_fieldname: "items",
+                    child_columns: ["item_code", "item_name", "qty", "amount", "billed_amt"],
+                });
+            }, __("Get Items From"));
+        };
+    }
+
+    // erpnext.utils.map_current_doc (erpnext/public/js/utils.js) builds its
+    // MultiSelectDialog's extra "data_fields" internally (the same way it
+    // injects its own "merge_taxes" checkbox) and does not read a
+    // dialog_fields option from the caller, so "Group same item and UOM"
+    // has to be injected at the MultiSelectDialog level instead. `target`
+    // here is the form passed as map_current_doc's `target` option (the
+    // Sales Invoice form), so this only applies to this specific flow.
+    if (frappe.ui.form.MultiSelectDialog && !frappe.ui.form.MultiSelectDialog.prototype.__gp_patched_get_data_fields) {
+        const _std_get_data_fields = frappe.ui.form.MultiSelectDialog.prototype.get_data_fields;
+        frappe.ui.form.MultiSelectDialog.prototype.get_data_fields = function () {
+            const fields = _std_get_data_fields.call(this) || [];
+            if (this.doctype === "Delivery Note" && this.target && this.target.doc && this.target.doc.doctype === "Sales Invoice") {
+                if (!fields.length) fields.push({ fieldtype: "Section Break" });
+                fields.push({
+                    fieldname: "group_same_item_uom",
+                    label: __("Group same item and UOM"),
+                    fieldtype: "Check",
+                    default: this.target.doc.is_lazada_order ? 1 : 0,
+                });
+            }
+            return fields;
+        };
+        frappe.ui.form.MultiSelectDialog.prototype.__gp_patched_get_data_fields = true;
+    }
+});

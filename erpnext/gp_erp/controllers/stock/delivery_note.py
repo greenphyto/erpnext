@@ -383,6 +383,56 @@ class DeliveryNoteGP(DeliveryNote):
 
 
 @frappe.whitelist()
+def make_sales_invoice(source_name, target_doc=None, args=None):
+    """Wraps the standard mapper to restore "Group same item and UOM"
+    (group_same_item_uom), which merges Sales Invoice Item rows that
+    share item_code/uom/conversion_factor/rate/batch_no when items are
+    pulled in from multiple Delivery Notes. Registered via
+    override_whitelisted_methods in hooks.py.
+    """
+    from erpnext.stock.doctype.delivery_note.delivery_note import (
+        make_sales_invoice as _std_make_sales_invoice,
+    )
+
+    parsed_args = args
+    if isinstance(parsed_args, str):
+        parsed_args = frappe.parse_json(parsed_args)
+    parsed_args = frappe._dict(parsed_args or {})
+
+    doc = _std_make_sales_invoice(source_name, target_doc, args)
+
+    if parsed_args.get("group_same_item_uom") in (None, "", 0, "0", False):
+        return doc
+
+    grouped_items = {}
+    refs_by_key = {}
+    for item in doc.items:
+        key = (item.item_code, item.uom, item.conversion_factor, flt(item.rate, 4), item.batch_no)
+        refs_by_key.setdefault(key, []).append(item.dn_detail)
+        if key not in grouped_items:
+            grouped_items[key] = item
+            continue
+        grouped_item = grouped_items[key]
+        grouped_item.qty = flt(grouped_item.qty) + flt(item.qty)
+
+    doc.items = list(grouped_items.values())
+    for idx, item in enumerate(doc.items, 1):
+        item.idx = idx
+        item.stock_qty = flt(item.qty) * flt(item.conversion_factor or 1)
+        item.amount = flt(item.qty) * flt(item.rate or 0)
+
+        key = (item.item_code, item.uom, item.conversion_factor, flt(item.rate, 4), item.batch_no)
+        if len(refs_by_key.get(key, [])) > 1:
+            item.sales_order = None
+            item.so_detail = None
+            item.delivery_note = None
+            item.dn_detail = None
+
+    doc.run_method("calculate_taxes_and_totals")
+    return doc
+
+
+@frappe.whitelist()
 def load_returned_data(filters):
     if isinstance(filters, str):
         filters = frappe.parse_json(filters)
