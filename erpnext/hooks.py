@@ -64,6 +64,7 @@ doctype_js = {
 	"Pick List": "gp_erp/controllers/stock/pick_list.js",
 	"Item": "gp_erp/controllers/stock/item.js",
 	"Asset Maintenance Log": "gp_erp/controllers/assets/asset_maintenance_log.js",
+	"Packing Slip": "gp_erp/controllers/stock/packing_slip.js",
 }
 doctype_list_js = {
 	"Code List": [
