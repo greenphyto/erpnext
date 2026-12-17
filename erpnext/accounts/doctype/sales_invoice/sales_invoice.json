@@ -31,6 +31,7 @@
   "update_billed_amount_in_sales_order",
   "update_billed_amount_in_delivery_note",
   "is_debit_note",
+  "is_lazada_order",
   "amended_from",
   "customer_po_details",
   "po_no",
@@ -1984,6 +1985,12 @@
    "fieldname": "is_debit_note",
    "fieldtype": "Check",
    "label": "Is Rate Adjustment Entry (Debit Note)"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_lazada_order",
+   "fieldtype": "Check",
+   "label": "Is Lazada Order"
   },
   {
    "default": "0",

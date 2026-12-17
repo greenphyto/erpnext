@@ -5,6 +5,7 @@ from frappe.utils import cint, flt, getdate, get_datetime, get_time
 import erpnext
 from erpnext.stock.doctype.delivery_note.delivery_note import DeliveryNote
 from erpnext.gp_erp.controllers.stock.batch import set_batch_nos
+from erpnext.stock.get_item_details import get_item_price
 
 
 class DeliveryNoteGP(DeliveryNote):
@@ -57,9 +58,57 @@ class DeliveryNoteGP(DeliveryNote):
         if self.is_return:
             self.naming_series = "DO-RET-.YYYY.-.###"
 
+    def before_validate(self):
+        parent_before_validate = getattr(super(DeliveryNoteGP, self), "before_validate", None)
+        if callable(parent_before_validate):
+            parent_before_validate()
+        lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+        if lazada_customer and self.customer == lazada_customer:
+            self.is_lazada_order = 1
+        if self.get("is_lazada_order"):
+            self.naming_series = "LAZ-.YYYY.-.#####"
+            self.customer = lazada_customer
+            warehouse = frappe.db.get_single_value("Lazada Settings", "default_warehouse")
+            if warehouse:
+                self.set_target_warehouse = warehouse
+                for item in self.items:
+                    item.warehouse = self.set_warehouse
+                    item.target_warehouse = warehouse
+
+    def is_internal_transfer(self):
+        if self.get("is_lazada_order"):
+            return any(item.get("target_warehouse") for item in self.get("items"))
+
+        return super(DeliveryNoteGP, self).is_internal_transfer()
+
+    def apply_lazada_item_prices(self):
+        lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+        if (
+            not frappe.db.get_single_value("Lazada Settings", "keep_item_price")
+            or self.customer != lazada_customer
+        ):
+            return
+        for item in self.items:
+            prices = get_item_price(
+                {
+                    "item_code": item.item_code,
+                    "price_list": "Standard Selling",
+                    "customer": self.customer,
+                    "uom": item.uom,
+                    "transaction_date": self.posting_date,
+                    "batch_no": item.batch_no,
+                },
+                item.item_code,
+            )
+            if prices:
+                item.price_list_rate = item.rate = prices[0][1]
+                item.discount_percentage = item.discount_amount = item.margin_rate_or_amount = 0
+                item.amount = item.qty * item.rate
+
     def validate(self):
         self.validate_non_stock()
         super(DeliveryNoteGP, self).validate()
+        self.apply_lazada_item_prices()
         self.update_reff_order()
         self.validate_donation()
         self.validate_replacement()

@@ -3,18 +3,111 @@ from frappe import _
 from frappe.utils import cint, cstr, flt, getdate
 
 import erpnext
+from erpnext.accounts.party import get_party_shipping_address
 from erpnext.selling.doctype.sales_order.sales_order import SalesOrder
+from erpnext.stock.get_item_details import get_item_price
+
+
+def get_customer_shipping_address(customer, address=None):
+    from frappe.contacts.doctype.address.address import get_address_templates
+
+    filters = [
+        ["Dynamic Link", "link_doctype", "=", "Customer"],
+        ["Dynamic Link", "link_name", "=", customer],
+    ]
+    if address and frappe.db.get_value("Dynamic Link", {"parent": address, "link_name": customer}):
+        filters.append(["Address", "name", "=", address])
+    if not address:
+        filters.append(["Address", "is_shipping_address", "=", 1])
+
+    result = frappe.get_all("Address", filters=filters, fields=["*"]) or {}
+    if result:
+        address_as_dict = result[0]
+        _name, address_template = get_address_templates(address_as_dict)
+        return {
+            "name": address_as_dict.get("name"),
+            "address": frappe.render_template(address_template, address_as_dict),
+        }
+    return {}
 
 
 class SalesOrderGP(SalesOrder):
     def validate(self):
         super(SalesOrderGP, self).validate()
+        self.apply_lazada_item_prices()
         self.validate_pledge()
         self.load_bom_items()
 
     def before_validate(self):
         super(SalesOrderGP, self).before_validate()
+        lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+        if lazada_customer and self.customer == lazada_customer:
+            self.is_lazada_order = 1
+            self.set_target_warehouse = frappe.db.get_single_value(
+                "Lazada Settings", "default_warehouse"
+            )
         self.validate_packaging()
+        self.set_lazada_warehouse()
+
+    def apply_lazada_item_prices(self):
+        lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+        if (
+            not frappe.db.get_single_value("Lazada Settings", "keep_item_price")
+            or self.customer != lazada_customer
+        ):
+            return
+        for item in self.items:
+            prices = get_item_price(
+                {
+                    "item_code": item.item_code,
+                    "price_list": "Standard Selling",
+                    "customer": self.customer,
+                    "uom": item.uom,
+                    "transaction_date": self.transaction_date,
+                    "batch_no": item.batch_no,
+                },
+                item.item_code,
+            )
+            if prices:
+                item.price_list_rate = item.rate = prices[0][1]
+                item.discount_percentage = item.discount_amount = item.margin_rate_or_amount = 0
+                item.amount = item.qty * item.rate
+
+    def set_lazada_warehouse(self):
+        if not self.is_lazada_order:
+            return
+
+        if not self.shipping_address_name:
+            address = get_customer_shipping_address(self.customer) or frappe._dict()
+            if not address:
+                billing_address = frappe.db.sql(
+                    """
+                        select ta.name
+                        from `tabDynamic Link` dl
+                        join `tabAddress` ta on ta.name = dl.parent
+                        where dl.link_doctype = 'Customer'
+                            and dl.link_name = %s
+                            and dl.parenttype = 'Address'
+                            and ifnull(ta.disabled, 0) = 0
+                            and ta.address_type = 'Billing'
+                        order by ta.is_primary_address desc, ta.name
+                        limit 1
+                    """,
+                    self.customer,
+                    as_dict=True,
+                )
+                if billing_address:
+                    address = get_customer_shipping_address(self.customer, billing_address[0].name)
+
+            address_name = (
+                address.get("name")
+                or get_party_shipping_address("Customer", self.customer)
+                or frappe.db.get_value("Customer", self.customer, "customer_primary_address")
+                or frappe.db.get_value("Customer", self.customer, "primary_address")
+            )
+            self.shipping_address_name = address_name
+            if address.get("address"):
+                self.shipping_address = address.get("address")
 
     def on_submit(self):
         super(SalesOrderGP, self).on_submit()

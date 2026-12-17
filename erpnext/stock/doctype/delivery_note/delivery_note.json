@@ -38,6 +38,11 @@
   "is_production",
   "is_pledge",
   "non_stock_item",
+  "is_lazada_order",
+  "replacement_reason_section",
+  "replacement_reason",
+  "column_break_29",
+  "rpl_creator",
   "accounting_dimensions_section",
   "cost_center",
   "column_break_18",
@@ -184,10 +189,6 @@
   "excise_page",
   "instructions",
   "connections_tab",
-  "replacement_reason_section",
-  "replacement_reason",
-  "column_break_29",
-  "rpl_creator",
   "custom_dimensions_section",
   "pick_list",
   "total_gross_weight",
@@ -1289,7 +1290,7 @@
    "read_only": 1
   },
   {
-   "depends_on": "eval: doc.is_internal_customer",
+   "depends_on": "eval: doc.is_internal_customer || doc.is_lazada_order",
    "fieldname": "set_target_warehouse",
    "fieldtype": "Link",
    "ignore_user_permissions": 1,
@@ -1734,6 +1735,12 @@
    "fieldname": "non_stock_item",
    "fieldtype": "Check",
    "label": "For Non-stock Item"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_lazada_order",
+   "fieldtype": "Check",
+   "label": "Is Lazada Order"
   },
   {
    "fieldname": "section_break_hfxd",

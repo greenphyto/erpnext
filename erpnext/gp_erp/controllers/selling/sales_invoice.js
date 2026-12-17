@@ -1,6 +1,51 @@
+frappe.provide("erpnext.accounts");
+
+function get_lazada_info(frm) {
+    const onload = frm.doc.__onload || {};
+    if (onload.lazada_customer !== undefined) {
+        return Promise.resolve({ customer: onload.lazada_customer, warehouse: onload.lazada_warehouse });
+    }
+    if (!erpnext.accounts.__lazada_info) {
+        erpnext.accounts.__lazada_info = Promise.all([
+            frappe.db.get_single_value("Lazada Settings", "lazada_customer"),
+            frappe.db.get_single_value("Lazada Settings", "default_warehouse"),
+        ]).then(([customer, warehouse]) => ({ customer, warehouse }));
+    }
+    return erpnext.accounts.__lazada_info;
+}
+
 frappe.ui.form.on("Sales Invoice", {
     is_return: function(frm) {
         frm.set_value("naming_series", "CN.###./.YYYY");
+    },
+
+    customer: function(frm) {
+        if (!frm.__setting_lazada && frm.doc.customer && !frm.doc.is_lazada_order) {
+            get_lazada_info(frm).then(({ customer }) => {
+                if (customer && customer === frm.doc.customer && !frm.doc.is_lazada_order) {
+                    frm.set_value("is_lazada_order", 1);
+                }
+            });
+        }
+    },
+
+    is_lazada_order: function(frm) {
+        if (!frm.doc.is_lazada_order) return;
+        frm.__setting_lazada = true;
+        get_lazada_info(frm).then(({ customer, warehouse }) => {
+            const tasks = [];
+            if (customer && frm.doc.customer !== customer) {
+                tasks.push(frm.set_value("customer", customer));
+            }
+            tasks.push(frm.set_value("naming_series", "LAZ-INV.###./.YYYY"));
+            if (warehouse) {
+                tasks.push(frm.set_value("set_warehouse", warehouse));
+                (frm.doc.items || []).forEach(item => {
+                    tasks.push(frappe.model.set_value(item.doctype, item.name, "warehouse", warehouse));
+                });
+            }
+            return Promise.all(tasks);
+        }).finally(() => frm.__setting_lazada = false);
     },
 
     debit_note_transaction: function(frm) {

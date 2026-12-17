@@ -29,6 +29,7 @@
   "skip_delivery_note",
   "has_unit_price_items",
   "is_pledge",
+  "is_lazada_order",
   "amended_from",
   "donor_information_section",
   "donor_info",
@@ -1598,6 +1599,12 @@
    "fieldname": "is_pledge",
    "fieldtype": "Check",
    "label": "For Pledge"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_lazada_order",
+   "fieldtype": "Check",
+   "label": "Is Lazada Order"
   },
   {
    "allow_on_submit": 1,

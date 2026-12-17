@@ -49,6 +49,21 @@ frappe.ui.form.on("Delivery Note", {
     },
     is_return: function(frm) {
         frm.set_value("naming_series", "DO-RET-.YYYY.-.###");
+    },
+    is_lazada_order: function(frm) {
+        if (cint(frm.doc.is_lazada_order) == 0) return;
+        frm.set_value("naming_series", "LAZ-.YYYY.-.#####");
+        frappe.db.get_single_value("Lazada Settings", "lazada_customer").then(customer => {
+            if (customer) frm.set_value("customer", customer);
+        });
+        frappe.db.get_single_value("Lazada Settings", "default_warehouse").then(warehouse => {
+            if (warehouse) {
+                frm.set_value("set_target_warehouse", warehouse);
+                $.each(frm.doc.items, (i, r) => {
+                    frappe.model.set_value(r.doctype, r.name, "target_warehouse", warehouse);
+                });
+            }
+        });
     }
 });
 

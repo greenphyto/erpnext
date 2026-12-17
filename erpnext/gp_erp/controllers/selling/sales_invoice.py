@@ -6,16 +6,39 @@ from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
 
 
 class SalesInvoiceGP(SalesInvoice):
+    def onload(self):
+        parent_onload = getattr(super(SalesInvoiceGP, self), "onload", None)
+        if callable(parent_onload):
+            parent_onload()
+        settings = frappe.db.get_singles_dict("Lazada Settings")
+        self.set_onload("lazada_customer", settings.get("lazada_customer"))
+        self.set_onload("lazada_warehouse", settings.get("default_warehouse"))
+
+    def before_validate(self):
+        parent_before_validate = getattr(super(SalesInvoiceGP, self), "before_validate", None)
+        if callable(parent_before_validate):
+            parent_before_validate()
+        self.set_lazada_warehouse()
+
     def validate(self):
         self.validate_item_price_list()
         super(SalesInvoiceGP, self).validate()
         self.set_item_sku()
         self.validate_pledge()
+        self.set_lazada_warehouse()
         try:
             self.set_other_reff()
             self.link_internal_company()
         except Exception:
             pass
+
+    def set_lazada_warehouse(self):
+        if not self.is_lazada_order:
+            return
+
+        self.naming_series = "LAZ-INV.###./.YYYY"
+        self.set_warehouse = frappe.db.get_single_value("Lazada Settings", "default_warehouse")
+        self.update_stock = 1
 
     def before_insert(self):
         parent_before_insert = getattr(super(SalesInvoiceGP, self), "before_insert", None)
@@ -28,7 +51,30 @@ class SalesInvoiceGP(SalesInvoice):
         from erpnext.stock.get_item_details import get_item_price
 
         account = frappe.get_cached_value("Company", self.company, "default_discount_account")
+        lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+        is_lazada = frappe.db.get_single_value("Lazada Settings", "keep_item_price") and (
+            self.customer == lazada_customer or self.is_lazada_order
+        )
         for d in self.get("items"):
+            d.discount_account = account
+
+            if is_lazada:
+                item_price_args = {
+                    "item_code": d.item_code,
+                    "price_list": "Standard Selling",
+                    "customer": self.customer,
+                    "uom": d.get("uom"),
+                    "transaction_date": self.get("posting_date"),
+                    "batch_no": d.get("batch_no"),
+                }
+                item_price = get_item_price(item_price_args, d.item_code)
+                if item_price:
+                    d.price_list_rate = item_price[0][1]
+                    d.rate = d.price_list_rate
+                    d.discount_percentage = d.discount_amount = d.margin_rate_or_amount = 0
+                    d.amount = d.qty * d.rate
+                continue
+
             item_price_args = {
                 "item_code": d.item_code,
                 "price_list": "Standard Selling",
@@ -37,7 +83,6 @@ class SalesInvoiceGP(SalesInvoice):
                 "transaction_date": self.get("posting_date"),
                 "batch_no": d.get("batch_no"),
             }
-            d.discount_account = account
             temp = get_item_price(item_price_args, d.item_code)
             if temp:
                 temp = temp[0]

@@ -85,6 +85,7 @@
   "default_salvage_warehouse",
   "account_for_product_scrap",
   "account_for_raw_material_scrap",
+  "account_for_rnd_item_scrap",
   "exchange_gain__loss_section",
   "exchange_gain_loss_account",
   "column_break_sttp",
@@ -1149,6 +1150,12 @@
    "fieldname": "account_for_raw_material_scrap",
    "fieldtype": "Link",
    "label": "Account for Raw Material Scrap",
+   "options": "Account"
+  },
+  {
+   "fieldname": "account_for_rnd_item_scrap",
+   "fieldtype": "Link",
+   "label": "Account for R&D Item Scrap",
    "options": "Account"
   },
   {
