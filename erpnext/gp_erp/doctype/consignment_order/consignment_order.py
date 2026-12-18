@@ -96,12 +96,18 @@ class ConsignmentOrder(DeliveryNote):
 				group_order.append(key)
 			groups[key].append(item)
 
+		# Tracks qty already handed out to earlier groups in this same pass, per
+		# (item_code, warehouse, batch_no), so that two rows competing for the
+		# same batch don't both see the full DB qty and over-allocate beyond
+		# what's actually available by the time the document is submitted.
+		consumed = {}
+
 		for key in group_order:
 			rows = groups[key]
 			anchor = rows[0]
-			self._apply_fifo_for_group(anchor, rows, allow_expired, force=force)
+			self._apply_fifo_for_group(anchor, rows, allow_expired, consumed, force=force)
 
-	def _apply_fifo_for_group(self, anchor, rows, allow_expired, force=False):
+	def _apply_fifo_for_group(self, anchor, rows, allow_expired, consumed, force=False):
 		from erpnext.stock.doctype.batch.batch import get_batch_qty
 
 		if not anchor.warehouse or not anchor.item_code:
@@ -111,6 +117,9 @@ class ConsignmentOrder(DeliveryNote):
 
 		conversion_factor = flt(anchor.conversion_factor) or 1
 		must_be_whole = bool(frappe.db.get_value("UOM", anchor.uom, "must_be_whole_number", cache=True))
+
+		def available_qty(batch_no, db_qty):
+			return flt(db_qty) - flt(consumed.get((anchor.item_code, anchor.warehouse, batch_no), 0))
 
 		# Always derive the required qty from the referenced Consignment Request
 		# line when available; fall back to the summed row qty otherwise.
@@ -132,10 +141,15 @@ class ConsignmentOrder(DeliveryNote):
 				# Auto batch disabled and not a manual trigger: keep user selection.
 				return
 			else:
-				selected_qty = flt(get_batch_qty(batch_no=anchor.batch_no, warehouse=anchor.warehouse))
+				selected_qty = available_qty(
+					anchor.batch_no, get_batch_qty(batch_no=anchor.batch_no, warehouse=anchor.warehouse)
+				)
 				if selected_qty >= required_qty:
 					# Collapse any previous split back into the anchor row.
 					self._apply_allocations(anchor, rows, [(anchor.batch_no, required_qty)], conversion_factor)
+					consumed[(anchor.item_code, anchor.warehouse, anchor.batch_no)] = (
+						consumed.get((anchor.item_code, anchor.warehouse, anchor.batch_no), 0) + required_qty
+					)
 					return
 				selected_qty = self._round_to_package(selected_qty, conversion_factor, must_be_whole)
 				if selected_qty > 0:
@@ -154,7 +168,7 @@ class ConsignmentOrder(DeliveryNote):
 		for batch in batches:
 			if partial_batch and batch.batch_id == partial_batch[0]:
 				continue
-			batch_qty = min(flt(batch.qty), remaining_qty)
+			batch_qty = min(available_qty(batch.batch_id, batch.qty), remaining_qty)
 			batch_qty = self._round_to_package(batch_qty, conversion_factor, must_be_whole)
 			if batch_qty <= 0:
 				continue
@@ -187,6 +201,10 @@ class ConsignmentOrder(DeliveryNote):
 			)
 
 		self._apply_allocations(anchor, rows, allocations, conversion_factor)
+
+		for batch_no, batch_qty in allocations:
+			key = (anchor.item_code, anchor.warehouse, batch_no)
+			consumed[key] = consumed.get(key, 0) + batch_qty
 
 	def _round_to_package(self, stock_qty, conversion_factor, must_be_whole):
 		# Keeps auto-batch splits in whole packages so the selling UOM qty
