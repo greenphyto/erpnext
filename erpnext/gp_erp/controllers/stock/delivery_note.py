@@ -57,16 +57,21 @@ class DeliveryNoteGP(DeliveryNote):
             parent_before_insert()
         if self.is_return:
             self.naming_series = "DO-RET-.YYYY.-.###"
+            return
+        # naming_series must be decided here, before set_new_name() runs
+        # right after before_insert, otherwise flipping it in
+        # before_validate (which runs later) is too late to affect naming.
+        self.detect_lazada_order()
+        if self.get("is_lazada_order"):
+            self.naming_series = "LAZ-.YYYY.-.#####"
 
     def before_validate(self):
         parent_before_validate = getattr(super(DeliveryNoteGP, self), "before_validate", None)
         if callable(parent_before_validate):
             parent_before_validate()
-        lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
-        if lazada_customer and self.customer == lazada_customer:
-            self.is_lazada_order = 1
+        self.detect_lazada_order()
         if self.get("is_lazada_order"):
-            self.naming_series = "LAZ-.YYYY.-.#####"
+            lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
             self.customer = lazada_customer
             warehouse = frappe.db.get_single_value("Lazada Settings", "default_warehouse")
             if warehouse:
@@ -74,6 +79,13 @@ class DeliveryNoteGP(DeliveryNote):
                 for item in self.items:
                     item.warehouse = self.set_warehouse
                     item.target_warehouse = warehouse
+
+    def detect_lazada_order(self):
+        """Force is_lazada_order on whenever the customer matches the
+        configured Lazada customer, in case the user forgot to tick it."""
+        lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+        if lazada_customer and self.customer == lazada_customer:
+            self.is_lazada_order = 1
 
     def is_internal_transfer(self):
         if self.get("is_lazada_order"):
@@ -121,6 +133,21 @@ class DeliveryNoteGP(DeliveryNote):
             self.link_internal_company()
         except Exception:
             pass
+
+    def validate_target_warehouse(self):
+        """Same as SellingController.validate_target_warehouse but without
+        the "will be treated as material transfer" msgprint for non
+        internal customers, which is noisy and not useful for us."""
+        items = self.get("items") + (self.get("packed_items") or [])
+
+        for d in items:
+            if d.get("target_warehouse") and d.get("warehouse") == d.get("target_warehouse"):
+                warehouse = frappe.bold(d.get("target_warehouse"))
+                frappe.throw(
+                    _(
+                        "Row {0}: Delivery Warehouse ({1}) and Customer Warehouse ({2}) can not be same"
+                    ).format(d.idx, warehouse, warehouse)
+                )
 
     def validate_packed_qty(self):
         """Validate that if packed qty exists, it should be equal to qty"""

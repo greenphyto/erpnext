@@ -18,10 +18,15 @@ class SalesInvoiceGP(SalesInvoice):
         parent_before_validate = getattr(super(SalesInvoiceGP, self), "before_validate", None)
         if callable(parent_before_validate):
             parent_before_validate()
+        self.detect_lazada_order()
+        self.set_lazada_warehouse()
+
+    def detect_lazada_order(self):
+        """Force is_lazada_order on whenever the customer matches the
+        configured Lazada customer, in case the user forgot to tick it."""
         lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
         if lazada_customer and self.customer == lazada_customer:
             self.is_lazada_order = 1
-        self.set_lazada_warehouse()
 
     def validate(self):
         self.validate_item_price_list()
@@ -62,6 +67,13 @@ class SalesInvoiceGP(SalesInvoice):
             parent_before_insert()
         if self.is_return:
             self.naming_series = "CN.###./.YYYY"
+            return
+        # naming_series must be decided here, before set_new_name() runs
+        # right after before_insert, otherwise flipping it later in
+        # before_validate/validate is too late to affect naming.
+        self.detect_lazada_order()
+        if self.is_lazada_order:
+            self.naming_series = "LAZ-INV.###./.YYYY"
 
     def validate_item_price_list(self):
         from erpnext.stock.get_item_details import get_item_price

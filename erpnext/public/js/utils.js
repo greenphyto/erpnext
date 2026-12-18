@@ -929,6 +929,7 @@ erpnext.utils.map_current_doc = function (opts) {
 				});
 			});
 
+			var skip_mapping = false;
 			if (already_set) {
 				opts.source_name.forEach(function (src) {
 					frappe.model.with_doc(opts.source_doctype, src, function (r) {
@@ -945,9 +946,13 @@ erpnext.utils.map_current_doc = function (opts) {
 						frappe.msgprint(
 							__("You have already selected items from {0} {1}", [opts.source_doctype, src])
 						);
-						return;
+						skip_mapping = true;
 					}
 				});
+			}
+
+			if (skip_mapping) {
+				return;
 			}
 		}
 
