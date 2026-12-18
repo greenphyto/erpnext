@@ -123,6 +123,7 @@ frappe.ui.form.on("Consignment Order", {
 		erpnext.stock.consignment_order.set_print_hide(frm.doc);
 		erpnext.stock.consignment_order.remove_dn_buttons(frm);
 		erpnext.stock.consignment_order.add_back_consignment_button(frm);
+		erpnext.stock.consignment_order.add_update_qty_button(frm);
 
 		if (frm.fields_dict.items && frm.fields_dict.items.grid) {
 			frm.fields_dict.items.grid.set_column_disp(["warehouse"], false);
@@ -285,6 +286,139 @@ erpnext.stock.consignment_order.add_back_consignment_button = function (frm) {
 	btn.removeClass("btn-default").addClass("btn-warning");
 };
 
+erpnext.stock.consignment_order.add_update_qty_button = function (frm) {
+	frm.remove_custom_button(__("Update Qty"));
+
+	if (frm.doc.docstatus !== 1) return;
+
+	frm.add_custom_button(__("Update Qty"), function () {
+		erpnext.stock.consignment_order.show_update_qty_dialog(frm);
+	});
+};
+
+erpnext.stock.consignment_order.show_update_qty_dialog = function (frm) {
+	const data = (frm.doc.items || []).map((row) => ({
+		name: row.name,
+		item_code: row.item_code,
+		warehouse: row.warehouse,
+		target_warehouse: row.target_warehouse,
+		batch_no: row.batch_no,
+		uom: row.uom,
+		qty: row.qty
+	}));
+
+	const dialog = new frappe.ui.Dialog({
+		title: __("Update Qty"),
+		size: "extra-large",
+		fields: [
+			{
+				fieldname: "items",
+				fieldtype: "Table",
+				label: __("Items"),
+				cannot_add_rows: true,
+				cannot_delete_rows: true,
+				in_place_edit: false,
+				data: data,
+				get_data: () => data,
+				fields: [
+					{
+						fieldname: "item_code",
+						fieldtype: "Link",
+						options: "Item",
+						label: __("Item"),
+						in_list_view: 1,
+						read_only: 1,
+						columns: 3
+					},
+					{
+						fieldname: "warehouse",
+						fieldtype: "Link",
+						options: "Warehouse",
+						label: __("Source Warehouse"),
+						in_list_view: 1,
+						read_only: 1,
+						columns: 2
+					},
+					{
+						fieldname: "target_warehouse",
+						fieldtype: "Link",
+						options: "Warehouse",
+						label: __("Target Warehouse"),
+						in_list_view: 1,
+						read_only: 1,
+						columns: 2
+					},
+					{
+						fieldname: "batch_no",
+						fieldtype: "Link",
+						options: "Batch",
+						label: __("Batch"),
+						in_list_view: 1,
+						read_only: 1,
+						columns: 2
+					},
+					{
+						fieldname: "uom",
+						fieldtype: "Link",
+						options: "UOM",
+						label: __("UOM"),
+						in_list_view: 1,
+						read_only: 1,
+						columns: 1
+					},
+					{
+						fieldname: "qty",
+						fieldtype: "Float",
+						label: __("New Qty"),
+						in_list_view: 1,
+						columns: 2
+					}
+				]
+			}
+		],
+		primary_action_label: __("Update"),
+		primary_action() {
+			const rows = dialog.get_values().items || [];
+			const changed = rows.filter((row) => {
+				const original = (frm.doc.items || []).find((d) => d.name === row.name);
+				return original && flt(row.qty) !== flt(original.qty);
+			});
+
+			if (!changed.length) {
+				frappe.show_alert({ message: __("No qty changes to update."), indicator: "orange" });
+				dialog.hide();
+				return;
+			}
+
+			for (const row of changed) {
+				if (flt(row.qty) < 0) {
+					frappe.throw(__("Row with Item {0}: Qty cannot be negative", [row.item_code]));
+				}
+			}
+
+			frappe.confirm(
+				__("This will post new Stock Ledger entries for the qty change on {0} item(s). Continue?", [changed.length]),
+				() => {
+					frm.call({
+						doc: frm.doc,
+						method: "update_item_qty",
+						args: {
+							items: changed.map((row) => ({ name: row.name, qty: row.qty }))
+						},
+						freeze: true,
+						freeze_message: __("Updating Qty...")
+					}).then(() => {
+						dialog.hide();
+						frm.reload_doc();
+					});
+				}
+			);
+		}
+	});
+
+	dialog.show();
+};
+
 delete erpnext.stock.delivery_note.set_print_hide;
 
 function init_consignment_order_controller() {
@@ -316,6 +450,7 @@ function init_consignment_order_controller() {
 			erpnext.stock.consignment_order.set_print_hide(this.frm.doc);
 			erpnext.stock.consignment_order.remove_dn_buttons(this.frm);
 			erpnext.stock.consignment_order.add_back_consignment_button(this.frm);
+			erpnext.stock.consignment_order.add_update_qty_button(this.frm);
 
 			if (this.frm.fields_dict.items && this.frm.fields_dict.items.grid) {
 				this.frm.fields_dict.items.grid.set_column_disp(["warehouse"], false);
