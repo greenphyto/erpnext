@@ -4,7 +4,7 @@
 import frappe
 from frappe.model.document import Document
 from frappe.desk.reportview import get_filters_cond, get_match_cond
-from frappe.utils import getdate, add_days, cint
+from frappe.utils import getdate, add_days, cint, flt
 from erpnext.stock.doctype.batch.batch import get_batch_qty
 from erpnext.stock.get_item_details import get_conversion_factor
 from erpnext.controllers.foms import get_wip_warehouse
@@ -172,46 +172,53 @@ def collect_expired_items():
 	result = {}
 	
 	for company in companys:
-		switch_to_company_admin(company)
-		sr_name = frappe.get_value("Scrap Request", {
-			"system_generated":1, 
-			"docstatus":0
-		}, debug=0)
+		try:
+			switch_to_company_admin(company)
+			sr_name = frappe.get_value("Scrap Request", {
+				"system_generated":1, 
+				"docstatus":0
+			}, debug=0)
 
-		if sr_name:
-			doc = frappe.get_doc("Scrap Request", sr_name)
-			# add tollerance approval on progress not more than 14 days ago
-			if doc.status != "Pending" and getdate(doc.posting_date) > add_days(getdate(), -14):
-				return
-		else:
-			doc = frappe.new_doc("Scrap Request")
-
-		# create scrap request
-		for d in data:
-			if d.company != company:
-				continue
-
-			temp = doc.get("items", {"batch":d.batch})
-			if temp:
-				row = temp[0]
+			if sr_name:
+				doc = frappe.get_doc("Scrap Request", sr_name)
+				# add tollerance approval on progress not more than 14 days ago
+				if doc.status != "Pending" and getdate(doc.posting_date) > add_days(getdate(), -14):
+					continue
 			else:
-				row = doc.append("items")
-				row.item_code = d.item
-				row.batch = d.batch
+				doc = frappe.new_doc("Scrap Request")
 
-			row.qty = d.batch_qty
-		
-		rm_account = frappe.db.get_value("Company", company, "account_for_raw_material_scrap")
-		for d in doc.items:
-			if d.item_group == "Raw Material":
-				d.expense_account = rm_account	
+			# create scrap request
+			for d in data:
+				if d.company != company:
+					continue
 
-		doc.posting_date = getdate()
-		doc.scrap_account = rm_account
-		doc.reason = "Expired item (system)"
-		doc.system_generated = 1
-		doc.save(ignore_permissions=1)
-		result[company] = doc.name
+				temp = doc.get("items", {"batch":d.batch})
+				if temp:
+					row = temp[0]
+				else:
+					row = doc.append("items")
+					row.item_code = d.item
+					row.batch = d.batch
+
+				row.qty = d.batch_qty
+			
+			rm_account = frappe.db.get_value("Company", company, "account_for_raw_material_scrap")
+			for d in doc.items:
+				if d.item_group == "Raw Material":
+					d.expense_account = rm_account	
+
+			doc.posting_date = getdate()
+			doc.scrap_account = rm_account
+			doc.reason = "Expired item (system)"
+			doc.system_generated = 1
+			doc.save(ignore_permissions=1)
+			result[company] = doc.name
+		except Exception:
+			frappe.log_error(
+				title="Scrap Request: failed to collect expired items",
+				message=frappe.get_traceback(),
+			)
+			continue
 
 	return result
 
@@ -255,69 +262,113 @@ def collect_expired_product(date=""):
 
 	if not data:
 		return
+	# guard against the same batch being scrapped twice by an overlapping/
+	# repeated run (e.g. scheduler + a manual run close together)
+	already_scrapped = set(
+		frappe.db.sql(
+			"""
+			SELECT DISTINCT sed.item_code, sed.batch_no
+			FROM `tabStock Entry Detail` sed
+			JOIN `tabStock Entry` se ON se.name = sed.parent
+			WHERE se.request_no = 'Expired Product' AND se.docstatus = 1
+			"""
+		)
+	)
+
+	max_items = 50
 	companys = list(set([d.company for d in data]))
 	result = {}
 	for company in companys:
-		switch_to_company_admin(company)
+		try:
+			switch_to_company_admin(company)
+		except Exception:
+			frappe.log_error(
+				title="Scrap Request: failed to collect expired product",
+				message=frappe.get_traceback(),
+			)
+			continue
 
-		# create SE directly
-		stock_entry = frappe.new_doc("Stock Entry")
-		stock_entry.company = company
-		stock_entry.stock_entry_type_view = "Waste Materials"
-		stock_entry.purpose = "Material Issue"
-		stock_entry.set_stock_entry_type()
-		stock_entry.request_no = "Expired Product"
 		expense_account = frappe.db.get_value("Company", company, "account_for_product_scrap")
 		cost_center = frappe.db.get_value("Company", company, "cost_center")
 		rnd_account = None
+		# tracks remaining stock per item+warehouse as rows are picked, since
+		# several expired batches of the same item/warehouse combination can
+		# together exceed what's actually on hand (see batch-level negative
+		# stock bug in Consignment Order)
+		available_qty = {}
+		skipped = []
+		to_scrap = []
 
 		for d in data:
 			if d.company != company:
 				continue
-			row = stock_entry.append("items")
-			row.item_code = d.item
-			row.qty = d.batch_qty
-			row.uom = d.uom
-			row.batch_no = d.batch
-			row.is_scrap_item = 1
-			row.conversion_factor = 1
-			row.s_warehouse = d.get("warehouse")
-			if frappe.db.get_value("Item", d.item, "rnd_item"):
-				if rnd_account is None:
-					rnd_account = frappe.db.get_value("Company", company, "account_for_rnd_item_scrap")
-				row.expense_account = rnd_account or expense_account
-			else:
-				row.expense_account = expense_account
-			row.cost_center = cost_center
-		
-		stock_entry.system_generated = 1
-		stock_entry.remarks = "Expired products (system)"
-		stock_entry.set_missing_values()
-		stock_entry.insert(ignore_permissions=1)
-		stock_entry.submit()
-		# try:
-		# except Exception as e:
-		# 	frappe.log_error(frappe.get_traceback(), "Submit Stock Entry Failed for expired product")
-		# gl_entries = frappe.db.get_list(
-		# 	"GL Entry",
-		# 	filters={
-		# 		"voucher_type": "Stock Entry",
-		# 		"voucher_no": stock_entry.name
-		# 	},
-		# 	fields=[
-		# 		"name",
-		# 		"posting_date",
-		# 		"account",
-		# 		"debit",
-		# 		"credit",
-		# 		"voucher_type",
-		# 		"voucher_no",
-		# 		"remarks",
-		# 		"company",
-		# 		"cost_center"
-		# 	],
-		# 	order_by="posting_date asc, creation asc"
-		# )
-		result[company] = stock_entry.name
+			if (d.item, d.batch) in already_scrapped:
+				continue
+
+			key = (d.item, d.warehouse)
+			if key not in available_qty:
+				available_qty[key] = flt(
+					frappe.db.get_value(
+						"Bin", {"item_code": d.item, "warehouse": d.warehouse}, "actual_qty"
+					)
+				)
+
+			if available_qty[key] < flt(d.batch_qty):
+				skipped.append(d)
+				continue
+			available_qty[key] -= flt(d.batch_qty)
+			to_scrap.append(d)
+
+		if skipped:
+			frappe.log_error(
+				title="Scrap Request: expired product skipped (insufficient stock)",
+				message="\n".join(
+					f"{d.item} / batch {d.batch} / warehouse {d.warehouse}: needs {d.batch_qty}"
+					for d in skipped
+				),
+			)
+
+		entries = []
+		for i in range(0, len(to_scrap), max_items):
+			stock_entry = frappe.new_doc("Stock Entry")
+			stock_entry.company = company
+			stock_entry.stock_entry_type_view = "Waste Materials"
+			stock_entry.purpose = "Material Issue"
+			stock_entry.set_stock_entry_type()
+			stock_entry.request_no = "Expired Product"
+
+			for d in to_scrap[i : i + max_items]:
+				row = stock_entry.append("items")
+				row.item_code = d.item
+				row.qty = d.batch_qty
+				row.uom = d.uom
+				row.batch_no = d.batch
+				row.is_scrap_item = 1
+				row.conversion_factor = 1
+				row.s_warehouse = d.get("warehouse")
+				if frappe.db.get_value("Item", d.item, "rnd_item"):
+					if rnd_account is None:
+						rnd_account = frappe.db.get_value("Company", company, "account_for_rnd_item_scrap")
+					row.expense_account = rnd_account or expense_account
+				else:
+					row.expense_account = expense_account
+				row.cost_center = cost_center
+
+			stock_entry.system_generated = 1
+			stock_entry.remarks = "Expired products (system)"
+			stock_entry.set_missing_values()
+			try:
+				stock_entry.insert(ignore_permissions=1)
+				stock_entry.submit()
+				entries.append(stock_entry.name)
+			except Exception:
+				frappe.log_error(
+					title="Scrap Request: expired product chunk skipped",
+					message=frappe.get_traceback(),
+				)
+				continue
+
+		if entries:
+			result[company] = entries
 
 	return result

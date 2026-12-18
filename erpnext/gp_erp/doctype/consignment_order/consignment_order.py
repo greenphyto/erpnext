@@ -6,6 +6,7 @@ from frappe import _
 from frappe.utils import cint, flt, nowtime
 
 from erpnext.controllers.stock_controller import StockController
+from erpnext.gp_erp.controllers.stock.batch import set_batch_nos
 from erpnext.stock.doctype.delivery_note.delivery_note import DeliveryNote
 from erpnext.stock.get_item_details import get_conversion_factor
 from erpnext.stock.utils import get_incoming_rate
@@ -49,6 +50,11 @@ class ConsignmentOrder(DeliveryNote):
 		self.validate_uom_is_integer("uom", "qty")
 		self.update_current_stock()
 		self.set_status()
+		# ConsignmentOrder skips DeliveryNote.validate() entirely, which is
+		# where this batch-qty check normally runs for a standard Delivery
+		# Note — without it, a batch can be issued repeatedly past its
+		# available quantity, driving it negative.
+		set_batch_nos(self, "warehouse", throw=True)
 
 	def apply_target_warehouse_default(self):
 		default_source = self.get("set_warehouse")
