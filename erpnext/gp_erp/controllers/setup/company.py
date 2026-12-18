@@ -3,9 +3,11 @@
 
 import frappe
 
+import erpnext
+
 
 def switch_to_company_admin(company, change_user=True):
-	if frappe.get_default_company() == company:
+	if erpnext.get_default_company() == company:
 		return frappe.session.user
 
 	user = frappe.get_value("Company", company, "admin_user") or "Administrator"
