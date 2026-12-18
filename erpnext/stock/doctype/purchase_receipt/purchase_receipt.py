@@ -142,55 +142,115 @@ class PurchaseReceipt(BuyingController):
 			return
 
 		po_number = next((d.purchase_order for d in self.items if d.purchase_order), None)
-		if not po_number:
-			return
 
-		# Get inter-company Sales Order (SO) reference from PO
-		inter_so_name = frappe.get_value("Purchase Order", po_number, "inter_company_order_reference")
-		if not inter_so_name:
-			# fallback: find SO from sub-company that references this PO
-			inter_so_name = frappe.db.get_value(
-				"Sales Order",
-				{"inter_company_order_reference": po_number, "docstatus": 1},
-				"name",
-			)
-			if not inter_so_name:
-				return
-
-			# persist back to PO for future use
-			frappe.db.set_value("Purchase Order", po_number, "inter_company_order_reference", inter_so_name)
-
-		# Represents Company from PO (PR should follow PO)
-		represents_company = frappe.get_value("Purchase Order", po_number, "represents_company")
-
-		# Find inter-company Delivery Note (DN) created from that SO
-		# (DN Item commonly uses `against_sales_order`; some customizations use `sales_order`)
-		inter_dn_number = frappe.db.sql(
-			"""
-			SELECT DISTINCT dni.parent
-			FROM `tabDelivery Note Item` dni
-			JOIN `tabDelivery Note` dn ON dn.name = dni.parent
-			WHERE
-				dn.docstatus = 1
-				AND dni.against_sales_order = %s
-			ORDER BY dn.creation DESC
-			LIMIT 1
-			""",
-			(inter_so_name),
-			as_dict=False,
+		# Represents Company from PO (PR should follow PO), when available
+		represents_company = (
+			frappe.get_value("Purchase Order", po_number, "represents_company") if po_number else None
 		)
 
-		if not inter_dn_number:
+		# The PO's `inter_company_order_reference` can go stale on long-running/recurring
+		# internal POs (it keeps pointing at the SO used when the PO was first created), so
+		# it can't be trusted to find the DN behind *this* receipt. Match on posting date +
+		# quantities per item instead, which uniquely identifies the shipment in practice.
+		# One PR can legitimately aggregate items shipped on different DNs (e.g. a
+		# recurring PO), so matching is done per item_code, not for the PR as a whole.
+		batches_by_item_code, matched_dns = self.get_internal_dn_batches_for_items()
+		if not matched_dns:
 			return
 
-		inter_dn_number = inter_dn_number[0][0]
-		if inter_dn_number:
-			frappe.db.set_value("Delivery Note", inter_dn_number, "inter_company_reference", self.name)
+		inter_dn_number = next(iter(matched_dns))
+		for dn_name in matched_dns:
+			frappe.db.set_value("Delivery Note", dn_name, "inter_company_reference", self.name)
 
+		self.sync_batch_no_from_delivery_note(batches_by_item_code)
 
 		# Pastikan field ini ada di Purchase Receipt (custom field)
 		self.inter_company_reference = inter_dn_number
 		self.represents_company = represents_company
+
+	def get_internal_dn_batches_for_items(self):
+		"""Returns ({item_code: [Delivery Note Item, ...]}, {matched Delivery Note names})
+		for items whose PR quantity is fully accounted for by internal DN(s) posted
+		on the same date for the same counterpart company."""
+		item_qty = {}
+		for d in self.items:
+			item_qty[d.item_code] = flt(item_qty.get(d.item_code)) + flt(d.qty)
+
+		if not item_qty:
+			return {}, set()
+
+		dn_names = frappe.get_all(
+			"Delivery Note",
+			filters={
+				"docstatus": 1,
+				"is_internal_customer": 1,
+				"customer": self.company,
+				"posting_date": self.posting_date,
+			},
+			pluck="name",
+		)
+		if not dn_names:
+			return {}, set()
+
+		dn_items_by_code = {}
+		for d in frappe.get_all(
+			"Delivery Note Item",
+			filters={"parent": ["in", dn_names], "item_code": ["in", list(item_qty.keys())]},
+			fields=["parent", "item_code", "batch_no", "qty"],
+		):
+			dn_items_by_code.setdefault(d.item_code, []).append(d)
+
+		batches_by_item_code = {}
+		matched_dns = set()
+		for item_code, qty in item_qty.items():
+			rows = dn_items_by_code.get(item_code)
+			if not rows or not all(r.batch_no for r in rows):
+				continue
+
+			if abs(sum(flt(r.qty) for r in rows) - qty) < 0.01:
+				batches_by_item_code[item_code] = rows
+				matched_dns.update(r.parent for r in rows)
+
+		return batches_by_item_code, matched_dns
+
+	def sync_batch_no_from_delivery_note(self, batches_by_item_code):
+		# Internal transfer: take the batch(es) actually shipped on the DN instead of
+		# whatever FIFO/manual batch was set on the PR, so batch tracking is not lost.
+		# One item_code can be split across several batches (even across different DNs
+		# shipped on the same day); mirror that split on the PR row.
+		new_items = []
+		changed = False
+		for item in self.items:
+			dn_batches = batches_by_item_code.get(item.item_code)
+			if not dn_batches:
+				new_items.append(item)
+				continue
+
+			if len(dn_batches) == 1:
+				if item.batch_no != dn_batches[0].batch_no:
+					item.batch_no = dn_batches[0].batch_no
+					changed = True
+				new_items.append(item)
+				continue
+
+			changed = True
+			original_qty = flt(item.qty) or 1
+			conversion_factor = flt(item.conversion_factor) or 1
+			for dn_item in dn_batches:
+				row = item if dn_item is dn_batches[0] else frappe.copy_doc(item)
+				row.qty = dn_item.qty
+				row.stock_qty = flt(dn_item.qty) * conversion_factor
+				row.received_qty = flt(dn_item.qty) * flt(item.received_qty) / original_qty
+				row.batch_no = dn_item.batch_no
+				if row is not item:
+					row.name = None
+				new_items.append(row)
+
+		if changed:
+			self.items = new_items
+			for idx, item in enumerate(self.items, start=1):
+				item.idx = idx
+			self.calculate_taxes_and_totals()
 
 
 	def validate_cwip_accounts(self):
@@ -348,9 +408,24 @@ class PurchaseReceipt(BuyingController):
 		self.update_stock_ledger()
 		self.make_gl_entries_on_cancel()
 		self.repost_future_sle_and_gle()
-		self.ignore_linked_doctypes = ("GL Entry", "Stock Ledger Entry", "Repost Item Valuation")
+		self.ignore_linked_doctypes = ("GL Entry", "Stock Ledger Entry", "Repost Item Valuation", "Delivery Note")
+		self.unlink_internal_delivery_note()
 		self.delete_auto_created_batches()
 		self.set_consumed_qty_in_subcontract_order()
+
+	def unlink_internal_delivery_note(self):
+		# We set Delivery Note.inter_company_reference -> this PR when linking the internal
+		# transfer (to borrow its batch numbers); clear it back out so cancelling this PR
+		# isn't blocked by that link, and so the DN doesn't keep pointing at a cancelled PR.
+		if not self.is_internal_supplier:
+			return
+
+		frappe.db.set_value(
+			"Delivery Note",
+			{"inter_company_reference": self.name},
+			"inter_company_reference",
+			None,
+		)
 
 	def get_gl_entries(self, warehouse_account=None):
 		from erpnext.accounts.general_ledger import process_gl_map
