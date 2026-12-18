@@ -1,9 +1,11 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import json
+
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, nowtime
+from frappe.utils import cint, flt, format_datetime, get_datetime, get_time, getdate, nowtime
 
 from erpnext.controllers.stock_controller import StockController
 from erpnext.stock.doctype.delivery_note.delivery_note import DeliveryNote
@@ -248,6 +250,115 @@ class ConsignmentOrder(DeliveryNote):
 			new_item.qty = batch_qty / conversion_factor
 			new_item.stock_qty = batch_qty
 			new_item.batch_no = batch_no
+
+	@frappe.whitelist()
+	def update_item_qty(self, items):
+		"""Adjust the qty of item rows on an already-submitted Consignment Order.
+
+		The original Stock Ledger Entries made on submit are left untouched;
+		instead a delta SLE (positive when qty goes up, negative when it goes
+		down) is posted dated now for both the source and target warehouse, so
+		valuation/bin qty stay correct without reversing the original transfer.
+		"""
+		if self.docstatus != 1:
+			frappe.throw(_("Qty can only be updated on a submitted Consignment Order"))
+
+		if isinstance(items, str):
+			items = json.loads(items)
+
+		# Snapshot the pre-change state so save_version() below can log a
+		# proper diff, same as a normal save() would.
+		self.load_doc_before_save()
+
+		now = get_datetime()
+		posting_date = getdate(now)
+		posting_time = get_time(now)
+
+		sl_entries = []
+		comment_lines = []
+
+		for d in items:
+			d = frappe._dict(d)
+			row = self.get("items", {"name": d.name})
+			if not row:
+				continue
+			row = row[0]
+
+			new_qty = flt(d.qty)
+			if new_qty < 0:
+				frappe.throw(_("Row {0}: Qty cannot be negative").format(row.idx))
+
+			conversion_factor = flt(row.conversion_factor) or 1
+			new_stock_qty = flt(new_qty * conversion_factor)
+			delta_stock_qty = flt(new_stock_qty - flt(row.stock_qty), row.precision("stock_qty"))
+			if not delta_stock_qty:
+				continue
+
+			delta_qty = flt(new_qty - flt(row.qty), row.precision("qty"))
+
+			row.db_set({"qty": new_qty, "stock_qty": new_stock_qty})
+
+			if row.warehouse:
+				source_qty = -1 * delta_stock_qty
+				source_args = {
+					"actual_qty": source_qty,
+					"warehouse": row.warehouse,
+					"posting_date": posting_date,
+					"posting_time": posting_time,
+				}
+				if source_qty > 0:
+					# Qty went down: the difference moves back into the source
+					# warehouse, so it needs an incoming rate.
+					source_args["incoming_rate"] = row.incoming_rate
+				source_sle = self.get_sl_entries(row, source_args)
+				if row.target_warehouse:
+					source_sle.dependant_sle_voucher_detail_no = row.name
+				sl_entries.append(source_sle)
+
+			if row.target_warehouse:
+				target_args = {
+					"actual_qty": delta_stock_qty,
+					"warehouse": row.target_warehouse,
+					"posting_date": posting_date,
+					"posting_time": posting_time,
+				}
+				if delta_stock_qty > 0:
+					target_args["incoming_rate"] = row.incoming_rate
+					target_args["recalculate_rate"] = 1
+				sl_entries.append(self.get_sl_entries(row, target_args))
+
+			sign = "+" if delta_qty > 0 else "-"
+			delta_str = frappe.bold(f"({sign}{abs(delta_qty)} {row.uom})")
+			comment_lines.append(
+				_("Item {0}: Qty update to {1} {2} {3} by {4} at {5}").format(
+					frappe.bold(row.item_code),
+					new_qty,
+					row.uom,
+					delta_str,
+					frappe.bold(frappe.utils.get_fullname(frappe.session.user)),
+					format_datetime(now, "dd-MM-yyyy HH:mm:ss"),
+				)
+			)
+
+		if not sl_entries:
+			frappe.msgprint(_("No qty changes to update."), alert=True)
+			return
+
+		self.make_sl_entries(sl_entries)
+		self.repost_future_sle_and_gle()
+
+		# Recalculate item amounts/totals from the new qty and persist them;
+		# calculate_taxes_and_totals only updates the in-memory doc.
+		self.calculate_taxes_and_totals()
+		for item in self.get("items"):
+			item.db_update()
+
+		self.modified = now
+		self.modified_by = frappe.session.user
+		self.db_update()
+
+		self.add_comment("Comment", "<br>".join(comment_lines))
+		self.save_version()
 
 	def validate_warehouse(self):
 		# Keep standard warehouse validations (company/disabled checks).
