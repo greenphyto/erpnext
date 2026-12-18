@@ -11,26 +11,9 @@
   "packing_slip_details",
   "column_break0",
   "delivery_note",
+  "po_no",
   "column_break1",
   "naming_series",
-  "section_break0",
-  "column_break2",
-  "from_case_no",
-  "column_break3",
-  "to_case_no",
-  "package_item_details",
-  "items",
-  "package_weight_details",
-  "net_weight_pkg",
-  "net_weight_uom",
-  "column_break4",
-  "gross_weight_pkg",
-  "gross_weight_uom",
-  "letter_head_details",
-  "letter_head",
-  "misc_details",
-  "amended_from",
-  "po_no",
   "posting_date",
   "importerexporter_section",
   "shipper",
@@ -52,12 +35,29 @@
   "country_of_origin",
   "destination",
   "port_of_discharge",
+  "section_break0",
+  "column_break2",
+  "from_case_no",
   "carton_weight",
+  "column_break3",
+  "to_case_no",
   "unit_per_carton",
+  "package_item_details",
+  "items",
   "total_qty",
+  "package_weight_details",
+  "net_weight_pkg",
+  "net_weight_uom",
+  "column_break4",
+  "gross_weight_pkg",
+  "gross_weight_uom",
   "handling_instruction_section",
   "handling_instruction_template",
-  "handling_instruction"
+  "handling_instruction",
+  "letter_head_details",
+  "letter_head",
+  "misc_details",
+  "amended_from"
  ],
  "fields": [
   {
@@ -79,6 +79,13 @@
    "reqd": 1
   },
   {
+   "fetch_from": "delivery_note.po_no",
+   "fieldname": "po_no",
+   "fieldtype": "Data",
+   "label": "PO No",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break1",
    "fieldtype": "Column Break"
   },
@@ -90,6 +97,130 @@
    "print_hide": 1,
    "reqd": 1,
    "set_only_once": 1
+  },
+  {
+   "default": "Now",
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Posting Date"
+  },
+  {
+   "fieldname": "importerexporter_section",
+   "fieldtype": "Section Break",
+   "label": "Importer/Exporter"
+  },
+  {
+   "fieldname": "shipper",
+   "fieldtype": "Link",
+   "label": "Shipper",
+   "options": "Company"
+  },
+  {
+   "fieldname": "shipper_address_name",
+   "fieldtype": "Link",
+   "label": "Shipper Address Name",
+   "options": "Address"
+  },
+  {
+   "fieldname": "shipper_address",
+   "fieldtype": "Small Text",
+   "label": "Shipper Address"
+  },
+  {
+   "fieldname": "shipper_contact_name",
+   "fieldtype": "Link",
+   "label": "Shipper Contact Name",
+   "options": "Contact"
+  },
+  {
+   "fieldname": "shipper_contact",
+   "fieldtype": "Small Text",
+   "label": "Shipper Contact"
+  },
+  {
+   "fieldname": "column_break_10",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "importer",
+   "fieldtype": "Link",
+   "label": "Importer",
+   "options": "Customer"
+  },
+  {
+   "fieldname": "importer_address_name",
+   "fieldtype": "Link",
+   "label": "Importer Address Name",
+   "options": "Address"
+  },
+  {
+   "fieldname": "importer_address",
+   "fieldtype": "Small Text",
+   "label": "Importer Address"
+  },
+  {
+   "fieldname": "importer_contact_name",
+   "fieldtype": "Link",
+   "label": "Importer Contact Name",
+   "options": "Contact"
+  },
+  {
+   "fieldname": "importer_contact",
+   "fieldtype": "Small Text",
+   "label": "Importer Contact"
+  },
+  {
+   "fieldname": "shipping_detail_section",
+   "fieldtype": "Section Break",
+   "label": "Shipping Detail"
+  },
+  {
+   "fetch_from": "delivery_note.mode_of_transport",
+   "fieldname": "mode_of_transport",
+   "fieldtype": "Data",
+   "label": "Mode of Transport",
+   "read_only": 1
+  },
+  {
+   "fieldname": "inter_company_terms",
+   "fieldtype": "Link",
+   "label": "Inter Company Terms",
+   "options": "Terms and Conditions",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "delivery_note.port_of_loading",
+   "fieldname": "port_of_loading",
+   "fieldtype": "Link",
+   "label": "Port of Loading",
+   "options": "Port",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_21",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "country_of_origin",
+   "fieldtype": "Link",
+   "label": "Country of Origin",
+   "options": "Country",
+   "read_only": 1
+  },
+  {
+   "fieldname": "destination",
+   "fieldtype": "Link",
+   "label": "Destination",
+   "options": "Country",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "delivery_note.port_of_discharge",
+   "fieldname": "port_of_discharge",
+   "fieldtype": "Link",
+   "label": "Port of Discharge",
+   "options": "Port",
+   "read_only": 1
   },
   {
    "fieldname": "section_break0",
@@ -110,6 +241,13 @@
    "width": "50px"
   },
   {
+   "description": "Carton weight in KG",
+   "fieldname": "carton_weight",
+   "fieldtype": "Float",
+   "label": "Carton Weight",
+   "precision": "4"
+  },
+  {
    "fieldname": "column_break3",
    "fieldtype": "Column Break"
   },
@@ -123,6 +261,11 @@
    "width": "50px"
   },
   {
+   "fieldname": "unit_per_carton",
+   "fieldtype": "Int",
+   "label": "Unit per Carton"
+  },
+  {
    "fieldname": "package_item_details",
    "fieldtype": "Section Break"
   },
@@ -132,6 +275,12 @@
    "label": "Items",
    "options": "Packing Slip Item",
    "reqd": 1
+  },
+  {
+   "fieldname": "total_qty",
+   "fieldtype": "Float",
+   "label": "Total Qty",
+   "read_only": 1
   },
   {
    "fieldname": "package_weight_details",
@@ -173,6 +322,22 @@
    "options": "UOM"
   },
   {
+   "fieldname": "handling_instruction_section",
+   "fieldtype": "Section Break",
+   "label": "Handling Instruction"
+  },
+  {
+   "fieldname": "handling_instruction_template",
+   "fieldtype": "Link",
+   "label": "Handling Instruction Template",
+   "options": "Terms and Conditions"
+  },
+  {
+   "fieldname": "handling_instruction",
+   "fieldtype": "Text Editor",
+   "label": "Handling Instruction"
+  },
+  {
    "fieldname": "letter_head_details",
    "fieldtype": "Section Break",
    "label": "Letter Head"
@@ -197,171 +362,6 @@
    "no_copy": 1,
    "options": "Packing Slip",
    "print_hide": 1,
-   "read_only": 1
-  },
-  {
-   "fieldname": "shipping_detail_section",
-   "fieldtype": "Section Break",
-   "label": "Shipping Detail"
-  },
-  {
-   "fetch_from": "delivery_note.mode_of_transport",
-   "fieldname": "mode_of_transport",
-   "fieldtype": "Data",
-   "label": "Mode of Transport",
-   "read_only": 1
-  },
-  {
-   "description": "Carton weight in KG",
-   "fieldname": "carton_weight",
-   "fieldtype": "Float",
-   "label": "Carton Weight",
-   "precision": "4"
-  },
-  {
-   "fieldname": "unit_per_carton",
-   "fieldtype": "Int",
-   "label": "Unit per Carton"
-  },
-  {
-   "fieldname": "importerexporter_section",
-   "fieldtype": "Section Break",
-   "label": "Importer/Exporter"
-  },
-  {
-   "fieldname": "shipper",
-   "fieldtype": "Link",
-   "label": "Shipper",
-   "options": "Company"
-  },
-  {
-   "fieldname": "shipper_address",
-   "fieldtype": "Small Text",
-   "label": "Shipper Address"
-  },
-  {
-   "fieldname": "shipper_contact",
-   "fieldtype": "Small Text",
-   "label": "Shipper Contact"
-  },
-  {
-   "fieldname": "column_break_10",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "importer",
-   "fieldtype": "Link",
-   "label": "Importer",
-   "options": "Customer"
-  },
-  {
-   "fieldname": "importer_address",
-   "fieldtype": "Small Text",
-   "label": "Importer Address"
-  },
-  {
-   "fieldname": "importer_contact",
-   "fieldtype": "Small Text",
-   "label": "Importer Contact"
-  },
-  {
-   "fieldname": "inter_company_terms",
-   "fieldtype": "Link",
-   "label": "Inter Company Terms",
-   "options": "Terms and Conditions",
-   "reqd": 1
-  },
-  {
-   "fieldname": "country_of_origin",
-   "fieldtype": "Link",
-   "label": "Country of Origin",
-   "options": "Country",
-   "read_only": 1
-  },
-  {
-   "fieldname": "destination",
-   "fieldtype": "Link",
-   "label": "Destination",
-   "options": "Country",
-   "read_only": 1
-  },
-  {
-   "fieldname": "handling_instruction_section",
-   "fieldtype": "Section Break",
-   "label": "Handling Instruction"
-  },
-  {
-   "fieldname": "handling_instruction_template",
-   "fieldtype": "Link",
-   "label": "Handling Instruction Template",
-   "options": "Terms and Conditions"
-  },
-  {
-   "fieldname": "handling_instruction",
-   "fieldtype": "Text Editor",
-   "label": "Handling Instruction"
-  },
-  {
-   "fieldname": "shipper_address_name",
-   "fieldtype": "Link",
-   "label": "Shipper Address Name",
-   "options": "Address"
-  },
-  {
-   "fieldname": "shipper_contact_name",
-   "fieldtype": "Link",
-   "label": "Shipper Contact Name",
-   "options": "Contact"
-  },
-  {
-   "fieldname": "importer_address_name",
-   "fieldtype": "Link",
-   "label": "Importer Address Name",
-   "options": "Address"
-  },
-  {
-   "fieldname": "importer_contact_name",
-   "fieldtype": "Link",
-   "label": "Importer Contact Name",
-   "options": "Contact"
-  },
-  {
-   "fieldname": "column_break_21",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fetch_from": "delivery_note.po_no",
-   "fieldname": "po_no",
-   "fieldtype": "Data",
-   "label": "PO No",
-   "read_only": 1
-  },
-  {
-   "fetch_from": "delivery_note.port_of_loading",
-   "fieldname": "port_of_loading",
-   "fieldtype": "Link",
-   "label": "Port of Loading",
-   "options": "Port",
-   "read_only": 1
-  },
-  {
-   "fetch_from": "delivery_note.port_of_discharge",
-   "fieldname": "port_of_discharge",
-   "fieldtype": "Link",
-   "label": "Port of Discharge",
-   "options": "Port",
-   "read_only": 1
-  },
-  {
-   "default": "Now",
-   "fieldname": "posting_date",
-   "fieldtype": "Date",
-   "label": "Posting Date"
-  },
-  {
-   "fieldname": "total_qty",
-   "fieldtype": "Float",
-   "label": "Total Qty",
    "read_only": 1
   }
  ],
