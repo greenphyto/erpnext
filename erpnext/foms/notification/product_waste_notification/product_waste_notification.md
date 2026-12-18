@@ -7,7 +7,8 @@
 <table style="border-collapse: collapse; width: 100%;">
     <thead>
         <tr>
-            <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Product Name</th>
+            <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Item Code</th>
+            <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Item Name</th>
             <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Batch Number</th>
             <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Warehouse</th>
             <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Qty</th>
@@ -18,6 +19,7 @@
         {% for d in doc.items %}
         <tr>
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.item_code }}</td>
+            <td style="border: 1px solid #ddd; padding: 8px;">{{ d.item_name }}</td>
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.batch_no }}</td>
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.s_warehouse }}</td>
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.qty }}</td>

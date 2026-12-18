@@ -6,6 +6,7 @@
   <thead style="background-color: #f2f2f2;">
     <tr>
       <th>Item Code</th>
+      <th>Item Name</th>
       <th>Safety Stock</th>
       <th>Current Quantity</th>
       <th>Warehouse</th>
@@ -15,6 +16,7 @@
     {% for row in doc.item_list %}
     <tr>
       <td>{{ row.item_code }}</td>
+      <td>{{ row.item_name }}</td>
       <td>{{ row.safety_stock }}</td>
       <td>{{ row.actual_qty }}</td>
       <td>{{ row.warehouse }}</td>
