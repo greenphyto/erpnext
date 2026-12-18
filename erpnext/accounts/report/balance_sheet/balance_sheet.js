@@ -30,6 +30,12 @@ frappe.query_reports["Balance Sheet"]["filters"].push(
 		default: 1,
 	},
 	{
+		fieldname: "ignore_closing_entries",
+		label: __("Ignore Closing Entry"),
+		fieldtype: "Check",
+		default: 0,
+	},
+	{
 		fieldname: "show_zero_values",
 		label: __("Show zero values"),
 		fieldtype: "Check",

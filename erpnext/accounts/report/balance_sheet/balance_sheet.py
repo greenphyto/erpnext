@@ -32,6 +32,8 @@ def execute(filters=None):
 		"Company", filters.company, "default_currency"
 	)
 
+	ignore_closing_entries = filters.ignore_closing_entries
+
 	asset = get_data(
 		filters.company,
 		"Asset",
@@ -40,6 +42,7 @@ def execute(filters=None):
 		only_current_fiscal_year=False,
 		filters=filters,
 		accumulated_values=filters.accumulated_values,
+		ignore_closing_entries=ignore_closing_entries,
 	)
 
 	liability = get_data(
@@ -50,6 +53,7 @@ def execute(filters=None):
 		only_current_fiscal_year=False,
 		filters=filters,
 		accumulated_values=filters.accumulated_values,
+		ignore_closing_entries=ignore_closing_entries,
 	)
 
 	equity = get_data(
@@ -60,6 +64,7 @@ def execute(filters=None):
 		only_current_fiscal_year=False,
 		filters=filters,
 		accumulated_values=filters.accumulated_values,
+		ignore_closing_entries=ignore_closing_entries,
 	)
 
 	provisional_profit_loss, total_credit = get_provisional_profit_loss(
