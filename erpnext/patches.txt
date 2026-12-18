@@ -435,3 +435,4 @@ erpnext.patches.gp.set_default_transaction_customers
 erpnext.patches.gp.set_ui_defaults
 erpnext.patches.gp.create_lazada_customer
 erpnext.patches.gp.add_lazada_naming_series
+erpnext.patches.gp.set_rnd_item_from_name
