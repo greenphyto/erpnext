@@ -19,16 +19,14 @@ class ScrapRequest(Document):
 	def set_scrap_account(self):
 		rm_account = frappe.db.get_single_value("Stock Settings", "account_for_raw_material_scrap")
 		pr_account = frappe.db.get_single_value("Stock Settings", "account_for_product_scrap")
-		rnd_account = None
+		rnd_account = frappe.db.get_value("Company", self.company, "account_for_rnd_item_scrap")
 		for d in self.items:
-			if d.get("rnd_item"):
-				if rnd_account is None:
-					rnd_account = frappe.db.get_value("Company", self.company, "account_for_rnd_item_scrap")
-				if rnd_account:
-					d.expense_account = rnd_account
-			elif d.item_group == "Raw Material":
+			item = frappe.db.get_value("Item", d.item_code, ["rnd_item", "item_group"], as_dict=True)
+			if item and item.rnd_item:
+				d.expense_account = rnd_account or rm_account
+			elif item and item.item_group == "Raw Material":
 				d.expense_account = rm_account
-			elif d.item_group == "Products":
+			elif item and item.item_group == "Products":
 				d.expense_account = pr_account
 			
 	def on_submit(self):
@@ -46,7 +44,12 @@ class ScrapRequest(Document):
 				doc.db_set("stock_entry", "")
 
 @frappe.whitelist()
-def get_scrap_account(item_group):
+def get_scrap_account(item_group, company=None, item_code=None):
+	if item_code and company and frappe.db.get_value("Item", item_code, "rnd_item"):
+		return frappe.db.get_value("Company", company, "account_for_rnd_item_scrap") or frappe.db.get_single_value(
+			"Stock Settings", "account_for_raw_material_scrap"
+		)
+
 	account = ""
 	if item_group == "Raw Material":
 		account = frappe.db.get_single_value("Stock Settings", "account_for_raw_material_scrap")

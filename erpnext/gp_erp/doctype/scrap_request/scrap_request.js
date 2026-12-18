@@ -13,7 +13,7 @@ frappe.ui.form.on('Scrap Request', {
 				filters:{
 					item:d.item_code
 				},
-				query:"erpnext.stock.doctype.scrap_request.scrap_request.get_batch_numbers"
+				query:"erpnext.gp_erp.doctype.scrap_request.scrap_request.get_batch_numbers"
 			}
 		})
 		frm.set_query("item_code", "items", (doc, cdt,cdn)=>{
@@ -55,9 +55,11 @@ $.extend(cur_frm.cscript, {
 		var d = locals[cdt][cdn];
 		if(d.item_code && frm.doc.company){
 			frappe.call({
-				method:"erpnext.stock.doctype.scrap_request.scrap_request.get_scrap_account",
+				method:"erpnext.gp_erp.doctype.scrap_request.scrap_request.get_scrap_account",
 				args: {
-					item_group:d.item_group
+					item_group: d.item_group,
+					company: frm.doc.company,
+					item_code: d.item_code
 				},
 				callback: (r)=>{
 					frappe.model.set_value(cdt, cdn, "expense_account", r.message);
