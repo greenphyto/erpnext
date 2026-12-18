@@ -144,7 +144,9 @@ def auto_write_off_batches(batches, dry_run=False):
 	"""Write off immaterial Raw Material batches via 'Scrap Materials' Stock Entries.
 
 	Creates a single Stock Entry per company (one row per batch/warehouse) instead
-	of one document per item, then disables every batch that was scrapped.
+	of one document per item. Batches are left enabled (status naturally becomes
+	"Empty" once qty hits zero) so they still get picked up by the FOMS batch
+	status sync.
 	"""
 	batch_names = [b.name for b in batches]
 	company_rows = get_write_off_stock(batch_names)
@@ -152,19 +154,14 @@ def auto_write_off_batches(batches, dry_run=False):
 	if dry_run or not company_rows:
 		return
 
-	scrapped_batches = set()
 	for company, rows in company_rows.items():
 		try:
 			make_scrap_stock_entry(company, rows)
-			scrapped_batches.update(row.batch for row in rows)
 		except Exception:
 			frappe.log_error(
 				title="Raw Material auto write-off failed",
 				message=f"Company: {company}\nBatches: {[row.batch for row in rows]}\n{frappe.get_traceback()}",
 			)
-
-	for name in scrapped_batches:
-		frappe.db.set_value("Batch", name, "disabled", 1)
 
 
 def make_scrap_stock_entry(company, rows):
