@@ -58,10 +58,18 @@ def _get_stock_items(doc):
 			if not _is_product_item(d.item_code):
 				continue
 			batch_no = _get_batch_no(doc, d)
+			warehouse = None
 			if d.s_warehouse and not d.t_warehouse:
-				results.append((d.item_code, d.s_warehouse, flt(d.basic_rate), batch_no))
+				warehouse = d.s_warehouse
 			elif d.t_warehouse and not d.s_warehouse:
-				results.append((d.item_code, d.t_warehouse, flt(d.basic_rate), batch_no))
+				warehouse = d.t_warehouse
+			if not warehouse:
+				continue
+			sle_rate = _get_current_voucher_valuation_rate(
+				d.item_code, warehouse, doc.doctype, doc.name, batch_no
+			)
+			if sle_rate:
+				results.append((d.item_code, warehouse, flt(sle_rate), batch_no))
 	return results
 
 
