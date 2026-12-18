@@ -300,6 +300,7 @@ def send_email_notification(mr_list):
 			if key not in done_list:
 				item_list.append({
 					"item_code":d.item_code, 
+					"item_name":d.item_name,
 					"actual_qty":d.actual_qty,
 					"safety_stock":d.safety_stock,
 					"warehouse":d.warehouse
