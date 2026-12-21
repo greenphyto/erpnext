@@ -22,6 +22,15 @@ frappe.ui.form.on("Purchase Invoice", {
     },
 
     refresh: function(frm) {
+        // TEMP invoice is renamed to a final PI number on submit (see change_temporary_invoice),
+        // so the form must move to the new name instead of staying on the old one.
+        if (frm.doc.__onload && frm.doc.__onload.got_new_name) {
+            const new_name = frm.doc.__onload.got_new_name;
+            frappe.msgprint(__("Document renamed to {0}", [new_name]));
+            frappe.set_route("Form", "Purchase Invoice", new_name);
+            return;
+        }
+
         if (frm.doc.docstatus == 1 && !frm.doc.on_hold) {
             frm.add_custom_button(
                 __('Payment Approval'),

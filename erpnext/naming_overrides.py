@@ -75,7 +75,8 @@ def _parse_naming_series_no_reset(parts, doc=None):
 
 
 def _generate_next_name(self, doc, *, ignore_validate=False):
-    doctype = doc.doctype if doc is not None else None
+    # `make_autoname()` passes doc="" by default, so don't assume `doc` is a Document
+    doctype = getattr(doc, "doctype", None)
     if _no_reset_enabled(doctype):
         if not ignore_validate:
             self.validate()
