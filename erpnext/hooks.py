@@ -122,6 +122,7 @@ override_doctype_class = {
 override_whitelisted_methods = {
 	"frappe.www.contact.send_message": "erpnext.templates.utils.send_message",
 	"erpnext.stock.doctype.delivery_note.delivery_note.make_sales_invoice": "erpnext.gp_erp.controllers.stock.delivery_note.make_sales_invoice",
+	"erpnext.accounts.utils.get_account_balances": "erpnext.gp_erp.doctype.account_balance_snapshot.account_balance_snapshot.get_account_balances",
 }
 
 welcome_email = "erpnext.setup.utils.welcome_email"
@@ -680,6 +681,7 @@ scheduler_events = {
 		"erpnext.controllers.foms.notify_late_sync_foms_and_work_order",
 	],
 	"daily_long": [
+		"erpnext.gp_erp.doctype.account_balance_snapshot.account_balance_snapshot.rebuild_account_balance_snapshots",
 		"erpnext.accounts.doctype.subscription.subscription.process_all",
 		"erpnext.setup.doctype.email_digest.email_digest.send",
 		"erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool.auto_update_latest_price_in_all_boms",
