@@ -15,11 +15,11 @@
   "column_break_3",
   "help",
   "section_break_2",
+  "header_params",
+  "column_break_9",
   "req_params",
   "column_break_4",
   "result_key",
-  "header_params",
-  "column_break_9",
   "other_settings_section",
   "use_rate_as_first_day_of_month_rate"
  ],
@@ -68,7 +68,8 @@
   },
   {
    "fieldname": "column_break_4",
-   "fieldtype": "Column Break"
+   "fieldtype": "Section Break",
+   "label": "Result"
   },
   {
    "fieldname": "result_key",
@@ -82,7 +83,7 @@
    "fieldname": "service_provider",
    "fieldtype": "Select",
    "label": "Service Provider",
-   "options": "frankfurter.dev\nexchangerate.host\nCustom",
+   "options": "frankfurter.dev\nexchangerate.host\nmas.gov.sg\nCustom",
    "reqd": 1
   },
   {

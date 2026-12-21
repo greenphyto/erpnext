@@ -7,23 +7,20 @@ from erpnext.accounts.doctype.currency_exchange_settings.currency_exchange_setti
 
 
 class CurrencyExchangeSettingsGP(CurrencyExchangeSettings):
-    def set_default_fields(self):
-        if self.service_provider == "frankfurter":
-            self.set("result_key", [])
-            self.set("req_params", [])
+    def set_parameters_and_result(self):
+        if self.service_provider != "mas.gov.sg":
+            return super().set_parameters_and_result()
 
-            self.api_endpoint = "https://api.frankfurter.dev/v1/latest?base=${from_currency}&symbols=${to_currency}"
-            self.append("result_key", {"key": "{to_currency}"})
-            self.append("req_params", {"key": "base", "value": "{from_currency}"})
-            self.append("req_params", {"key": "symbols", "value": "{to_currency}"})
-        elif self.service_provider == "mas.gov.sg":
-            self.set("result_key", [])
+        self.set("result_key", [])
 
-            self.api_endpoint = "https://eservices.mas.gov.sg/apimg-gw/server/monthly_statistical_bulletin_non610ora/exchange_rates_end_of_period_daily/views/exchange_rates_end_of_period_daily"
-            self.append("result_key", {"key": "elements"})
-            self.append("result_key", {"key": "{from_currency}_{to_currency}"})
+        self.api_endpoint = "https://eservices.mas.gov.sg/apimg-gw/server/monthly_statistical_bulletin_non610ora/exchange_rates_end_of_period_daily/views/exchange_rates_end_of_period_daily"
+        self.append("result_key", {"key": "elements"})
+        self.append("result_key", {"key": "{from_currency}_{to_currency}"})
 
     def validate_parameters(self):
+        if self.service_provider != "mas.gov.sg":
+            return super().validate_parameters()
+
         params = {}
         for row in self.req_params:
             params[row.key] = row.value.format(
@@ -42,9 +39,13 @@ class CurrencyExchangeSettingsGP(CurrencyExchangeSettings):
             response = requests.get(self.api_endpoint, params=params, headers=headers)
         except requests.exceptions.RequestException as e:
             frappe.throw("Error: " + str(e))
-        self.validate_result(response, response.json())
+        response.raise_for_status()
+        return response, response.json()
 
     def validate_result(self, response, value):
+        if self.service_provider != "mas.gov.sg":
+            return super().validate_result(response, value)
+
         try:
             if value.get("name") and value['name'] == "exchange_rates_end_of_period_daily":
                 return

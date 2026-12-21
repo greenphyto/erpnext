@@ -1,18 +1,6 @@
 frappe.ui.form.on('Currency Exchange Settings', {
 	service_provider: function(frm) {
-		frm.set("api_endpoint", "");
-		frm.clear_table("req_params");
-		frm.clear_table("result_key");
-		frm.clear_table("header_params");
-
-		if (frm.doc.service_provider == "frankfurter") {
-			let params = [
-				{ key: "base", value: "{from_currency}" },
-				{ key: "symbols", value: "{to_currency}" }
-			];
-			let result = ['{to_currency}'];
-			add_param(frm, "https://api.frankfurter.dev/v1/{transaction_date}", params, result);
-		} else if (frm.doc.service_provider == "mas.gov.sg") {
+		if (frm.doc.service_provider == "mas.gov.sg") {
 			let result = ['keyid'];
 			let params = {
 				end_of_day: '{transaction_date}',
