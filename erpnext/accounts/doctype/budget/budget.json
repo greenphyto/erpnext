@@ -190,10 +190,10 @@
    "fieldname": "accounts",
    "fieldtype": "Table",
    "label": "Budget Accounts",
-   "options": "Budget Account",
-   "reqd": 1
+   "options": "Budget Account"
   },
   {
+   "default": "BUDGET-.YYYY.-",
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Series",
@@ -207,7 +207,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2025-06-16 15:57:13.114981",
+ "modified": "2026-12-21 02:47:20.365567",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Budget",

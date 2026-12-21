@@ -64,7 +64,7 @@ frappe.ui.form.on('Budget', {
 					indicator: 'blue'
 				}, 3);
 				frappe.call({
-					method: 'erpnext.accounts.doctype.budget.budget.upload_budget_template',
+					method: 'erpnext.gp_erp.controllers.accounts.budget.upload_budget_template',
 					args: {
 						docname: frm.doc.name,
 						file_url: values.upload_file
