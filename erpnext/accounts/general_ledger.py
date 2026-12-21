@@ -33,6 +33,7 @@ def make_gl_entries(
 	if gl_map:
 		if not cancel:
 			validate_accounting_period(gl_map)
+			validate_account_is_set(gl_map)
 			validate_disabled_accounts(gl_map)
 			gl_map = process_gl_map(gl_map, merge_entries)
 			if gl_map and len(gl_map) > 1:
@@ -53,6 +54,17 @@ def make_gl_entries(
 				)
 		else:
 			make_reverse_gl_entries(gl_map, adv_adj=adv_adj, update_outstanding=update_outstanding)
+
+
+def validate_account_is_set(gl_map):
+	for d in gl_map:
+		if not d.account:
+			frappe.throw(
+				_("Row with Voucher {0} {1} has no Account set. Please check the accounts configured for this transaction.").format(
+					d.voucher_type, frappe.bold(d.voucher_no)
+				),
+				title=_("Account Missing"),
+			)
 
 
 def validate_disabled_accounts(gl_map):
