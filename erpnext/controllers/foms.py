@@ -79,6 +79,7 @@ METHOD_MAP = {
 	"Request":10,
 	"Stock Entry":11,
 	"Batch":12,
+	"Item":13,
 }
 
 UOM_KG_CONVERTION = {
@@ -2818,31 +2819,71 @@ def extract_variant(item_code):
 
 	return item_code
 
+FOMS_ALLOWED_MATERIAL_GROUPS = [
+	"Miscellaneous",
+	"Accessories",
+	"Tooling & Moulding",
+	"Trays & Boards",
+	"Power Connector",
+	"Dimmer Controller",
+	"Gataway",
+	"LED",
+	"Other Packaging",
+	"Nutrition",
+	"Seeds",
+	"Herbs"
+]
+
+def sync_new_raw_material_item(doc, method=""):
+	"""
+		after_insert Item: sync new Raw Material item created from ERP to FOMS.
+		Skip item that already has foms_raw_id (e.g. created from FOMS) or not in allowed material group.
+	"""
+	if doc.get("item_group") != "Raw Material":
+		return
+
+	if doc.get("foms_raw_id") or doc.get("foms_product_id"):
+		return
+
+	if doc.get("material_group") not in FOMS_ALLOWED_MATERIAL_GROUPS:
+		return
+
+	sync_log(doc, method)
+
+def _update_foms_item(log, api=None):
+	if not api:
+		api = FomsAPI()
+
+	if not is_allowed_foms_company():
+		return
+
+	api.log = log
+
+	if not frappe.db.exists("Item", log.docname):
+		frappe.db.set_value("Sync Log", log.name, "status", "Error")
+		return
+
+	if log.update_type == "Delete":
+		return
+
+	_create_new_foms_item(log.docname, api=api)
+
 @frappe.whitelist()
 def create_new_foms_item(item_code):
 	"""
 		Create new item when receive new item from FOMS, to avoid issue with existing item that already link with other data in ERP
 	"""
-	api = FomsAPI()
+	return _create_new_foms_item(item_code)
+
+def _create_new_foms_item(item_code, api=None):
+	if not api:
+		api = FomsAPI()
 	farm_id = get_farm_id()
 	item = frappe.get_doc("Item", item_code)
 	# if item.foms_raw_id:
 	# 	return "Already Exists"
 	
-	allowed_groups = [
-		"Miscellaneous",
-		"Accessories",
-		"Tooling & Moulding",
-		"Trays & Boards",
-		"Power Connector",
-		"Dimmer Controller",
-		"Gataway",
-		"LED",
-		"Other Packaging",
-		"Nutrition",
-		"Seeds",
-		"Herbs"
-	]
+	allowed_groups = FOMS_ALLOWED_MATERIAL_GROUPS
 	# check item group
 	if item.material_group not in allowed_groups:
 		return "Not Allowed Group"
