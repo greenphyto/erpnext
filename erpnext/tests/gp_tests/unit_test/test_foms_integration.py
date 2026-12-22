@@ -219,5 +219,45 @@ class TestFomsSupplierSync(unittest.TestCase):
 			self.assertEqual(api.create_or_update_supplier.call_count, sent, company)
 
 
+class TestFomsProductSync(unittest.TestCase):
+	def setUp(self):
+		from erpnext.controllers import foms
+
+		self.foms = foms
+		patcher = patch.object(foms, "get_product_storage_duration", return_value=30)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		self.addCleanup(frappe.db.rollback)
+
+	def create(self, code, **values):
+		return self.foms.create_products({"productID": code, "productName": code, "id": 990001, **values})
+
+	def test_product_creates_item_and_workstations(self):
+		name = self.create("TEST-FOMS-PR", isSaladProduct=True)
+
+		self.assertEqual(frappe.db.get_value("Item", name, ["stock_uom", "salad_product"]), ("Kg", 1))
+		self.assertEqual(frappe.db.count("Workstation", {"item_code": name}), 3)
+
+		# the product list has no salad key and must keep the flag
+		self.create("TEST-FOMS-PR", productDesc="Changed")
+		self.assertEqual(frappe.db.get_value("Item", name, ["description", "salad_product"]), ("Changed", 1))
+		self.assertEqual(frappe.db.count("Workstation", {"item_code": name}), 3)
+
+	def test_changed_product_code_keeps_one_item(self):
+		name = self.create("TEST-FOMS-PR")
+		self.assertEqual(self.create("TEST-FOMS-PR-NEW"), name)
+		self.assertEqual(frappe.db.count("Item", {"foms_product_id": 990001}), 1)
+
+	def test_uom_spelling(self):
+		for foms_uom, uom in {"kg": "Kg", "Kg": "Kg", "KG": "Kg", "unit": "Unit", "Unit": "Unit", "l": "Litre"}.items():
+			self.assertEqual(self.foms.get_uom(foms_uom), uom)
+		with self.assertRaises(frappe.DoesNotExistError):
+			self.foms.get_uom("TEST-no-such-uom")
+
+	def test_product_in_unit(self):
+		name = self.create("TEST-FOMS-PR", unitOfMeasurement="Unit")
+		self.assertEqual(frappe.db.get_value("Item", name, "stock_uom"), "Unit")
+
+
 if __name__ == "__main__":
 	unittest.main()

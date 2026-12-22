@@ -48,6 +48,7 @@ OPERATION_MAP_BY_NAME = {
 # FOMS UOM to ERP UOM
 UOM_MAP = {
 	"L":"Litre",
+	"l":"Litre",
 	"g":"Gram",
 	"kg":"Kg",
 	"unit":"Unit",
@@ -102,10 +103,10 @@ def is_allowed_foms_company(company=None, doc=None):
 
 def get_uom(uom_foms, default=""):
 	uom_foms = uom_foms or default or'kg'
-	uom = UOM_MAP.get(uom_foms)
+	uom = UOM_MAP.get(uom_foms) or UOM_MAP.get(uom_foms.lower())
 
 	if not uom:
-		uom = frappe.db.exists("Item", uom_foms)
+		uom = frappe.db.exists("UOM", uom_foms)
 	
 	if not uom:
 		frappe.throw(_(f"Missing UOM for {uom_foms}"), frappe.DoesNotExistError)
@@ -1676,6 +1677,9 @@ def create_raw_material(log):
 
 def create_products(log):
 	name = frappe.get_value("Item", log.get("productID"))
+	if not name and cint(log.get("id")):
+		# the product code can be changed in FOMS, its id stays the same
+		name = frappe.db.get_value("Item", {"foms_product_id": cint(log.get("id"))})
 	types = "Products"
 	log = frappe._dict(log)
 	if not name:
@@ -1708,6 +1712,9 @@ def create_products(log):
 	doc.get_item_material_group(set_data=1)
 	doc.weight_per_unit = 1
 	doc.weight_uom = "Kg"
+	# the product list does not have this key, only the product sent by FOMS
+	if "isSaladProduct" in log:
+		doc.salad_product = cint(log.isSaladProduct)
 
 
 	if doc.is_new():
@@ -1723,13 +1730,14 @@ def create_products(log):
 
 def create_workstation_process(item_code):
 	default = get_foms_settings("workstation")
+	calculation_type = "Per KG" if frappe.get_value("Item", item_code, "stock_uom") == "Kg" else "Per Qty"
 	for i,operation in OPERATION_MAP_NAME.items():
 		exists = get_workstation_name(item_code, operation)
 		if not exists or exists == default:
 			doc = frappe.new_doc("Workstation")
 			doc.item_code = item_code
 			doc.operation = operation
-			doc.calculation_type = "Per KG"
+			doc.calculation_type = calculation_type
 			doc.insert(ignore_permissions=1)
 
 def get_operation_no(operation):

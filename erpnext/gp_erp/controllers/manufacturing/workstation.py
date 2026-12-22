@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import cint, flt
 import re
 
 from erpnext.manufacturing.doctype.workstation.workstation import Workstation
@@ -41,6 +41,9 @@ class WorkstationGP(Workstation):
                     _("{0}{1} Did you rename the item? Please contact Administrator / Tech support").format(msg, "<br>")
                 )
         self.name = ws_name
+        if not self.workstation_name:
+            # mandatory in v15
+            self.workstation_name = ws_name
         self.version = index
 
     @staticmethod
