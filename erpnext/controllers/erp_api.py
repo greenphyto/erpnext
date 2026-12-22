@@ -1593,7 +1593,23 @@ def create_material_consume(data):
 		"StockEntryNo":result
 	}
 
-from erpnext.buying.doctype.request.request import create_request_form as _create_request_form, update_request
+from erpnext.buying.doctype.request.request import (
+	create_request_form as _create_request_form,
+	update_request,
+	process_bulk_upload_requests as _process_bulk_upload_requests,
+)
+
+@frappe.whitelist()
+def bulk_upload_requests(csv_content, auto_submit=0):
+	"""
+	Create or merge draft Requests from a forecast CSV in one call.
+	Rows are grouped by (Delivery Date, Customer, Department); one Request per group.
+	"""
+	frappe.has_permission("Request", "create", throw=True)
+	if flt(auto_submit):
+		frappe.has_permission("Request", "submit", throw=True)
+	return _process_bulk_upload_requests(csv_content, auto_submit=auto_submit)
+
 @frappe.whitelist()
 def create_request_form(data):
 	# logger

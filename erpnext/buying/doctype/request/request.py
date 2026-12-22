@@ -309,16 +309,17 @@ def _get_item_price(item_code):
 	return 0
 
 
-def _get_existing_request(customer, delivery_date):
-	"""Check for existing draft Request with same customer and delivery date."""
-	name = frappe.db.exists(
-		"Request",
-		{
-			"proposed_customer": customer,
-			"delivery_date": delivery_date,
-			"docstatus": 0
-		}
-	)
+def _get_existing_request(customer, delivery_date, department=None):
+	"""Check for existing draft Request with same customer and delivery date.
+	If department is given, it must match too."""
+	filters = {
+		"proposed_customer": customer,
+		"delivery_date": delivery_date,
+		"docstatus": 0
+	}
+	if department:
+		filters["department"] = department
+	name = frappe.db.exists("Request", filters)
 	if name:
 		return frappe.get_doc("Request", name)
 	return None
@@ -854,6 +855,15 @@ def parse_forecast_upload(csv_content):
 			continue
 		customer = resolved_customer
 
+		# Optional Department column; falls back to Forecast Settings default
+		department = (row.get("Department") or "").strip()
+		if department and not frappe.db.exists("Department", department):
+			warnings.append({
+				"row": row_num,
+				"message": "Department '{0}' not found (row {1})".format(department, row_num)
+			})
+			continue
+
 		# Map vegetable to item_code via Forecast Settings
 		item_code = _resolve_item(vegetable, settings)
 		if not item_code:
@@ -921,7 +931,7 @@ def parse_forecast_upload(csv_content):
 		if not packaging:
 			item_data["warning"] = "No packaging found"
 
-		group_key = (delivery_date, customer)
+		group_key = (delivery_date, customer, department)
 		if group_key not in groups_dict:
 			try:
 				days_to_delivery = (getdate(delivery_date) - getdate(today())).days
@@ -930,6 +940,7 @@ def parse_forecast_upload(csv_content):
 			groups_dict[group_key] = {
 				"delivery_date": delivery_date,
 				"customer": customer,
+				"department": department,
 				"days_to_delivery": days_to_delivery,
 				"items": []
 			}
@@ -980,6 +991,7 @@ def generate_bulk_requests(groups, edits=None, auto_submit=0):
 	for idx, group in enumerate(groups):
 		delivery_date = group.get("delivery_date")
 		customer = group.get("customer")
+		department = group.get("department") or settings.department_default
 		items = group.get("items", [])
 
 		group_label = "{0} - {1}".format(delivery_date, customer)
@@ -1007,13 +1019,13 @@ def generate_bulk_requests(groups, edits=None, auto_submit=0):
 			continue
 
 		# Check for existing draft Request
-		doc = _get_existing_request(customer, delivery_date)
+		doc = _get_existing_request(customer, delivery_date, group.get("department"))
 
 		is_new = not doc
 		if is_new:
 			doc = frappe.new_doc("Request")
 			doc.company = settings.company_default or erpnext.get_default_company()
-			doc.department = settings.department_default
+			doc.department = department
 			doc.posting_date = getdate(today())
 			doc.delivery_date = getdate(delivery_date)
 			doc.proposed_customer = customer
@@ -1086,3 +1098,44 @@ def generate_bulk_requests(groups, edits=None, auto_submit=0):
 		"errors": errors,
 		"summary": ", ".join(summary_parts) if summary_parts else "No changes"
 	}
+
+
+def process_bulk_upload_requests(csv_content, auto_submit=0):
+	"""Core of one-step bulk upload: parse forecast CSV, then create or merge Request drafts.
+
+	Not whitelisted. Permission checks belong to the caller
+	(see erpnext.controllers.erp_api.bulk_upload_requests).
+
+	Args:
+		csv_content: Raw CSV string content (same format as parse_forecast_upload)
+		auto_submit: truthy to submit newly created Requests
+
+	Returns:
+		dict with created, merged, errors, warnings, and summary
+	"""
+	parsed = parse_forecast_upload(csv_content)
+	groups = parsed.get("groups") or []
+	warnings = parsed.get("warnings") or []
+
+	if not groups:
+		return {
+			"created": [],
+			"merged": [],
+			"errors": [],
+			"warnings": warnings,
+			"summary": "No valid rows to upload"
+		}
+
+	result = generate_bulk_requests(groups, auto_submit=auto_submit)
+	result["warnings"] = warnings
+	return result
+
+
+@frappe.whitelist()
+def download_bulk_upload_template():
+	"""Download the CSV template used by Bulk Upload."""
+	path = frappe.get_app_path("erpnext", "buying", "doctype", "request", "bulk_upload_template.csv")
+	with open(path, "rb") as f:
+		frappe.response["filecontent"] = f.read()
+	frappe.response["filename"] = "request_bulk_upload_template.csv"
+	frappe.response["type"] = "download"
