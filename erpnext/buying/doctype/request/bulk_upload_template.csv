@@ -1,0 +1,4 @@
+Delivery Date,Customer,Department,Vegetable,Predicted Packages,UOM (g),Predicted Kg,Unit Price (SGD)
+2026-12-28,Customer A,Sales - GP,Kai Lan,50,200,10,2.50
+2026-12-28,Customer A,Sales - GP,Komatsuna,30,250,7.5,3.00
+2026-12-29,Customer B,Sales - GP,Kai Lan,20,200,4,2.50

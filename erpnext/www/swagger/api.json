@@ -1253,6 +1253,82 @@
         }
       }
     },
+    "/erpnext.controllers.erp_api.bulk_upload_requests": {
+      "post": {
+        "tags": ["POST"],
+        "summary": "Bulk Upload Request",
+        "description": "Create or merge draft Requests from a forecast CSV in one call. Rows are grouped by Delivery Date + Customer + Department, one Request per group. If a draft Request with the same customer, delivery date (and department, when given) already exists, items are merged into it; an existing item_code gets its qty replaced, not summed. Required CSV columns: Delivery Date, Customer, Vegetable, Predicted Packages, UOM (g), Predicted Kg, Unit Price (SGD). Optional column: Department (falls back to Forecast Settings default). Customer and Vegetable must match custom_name in Forecast Settings. Delivery Date must be today or later. Rows that fail validation are skipped and returned in warnings. Template: /api/method/erpnext.buying.doctype.request.request.download_bulk_upload_template. Requires create permission on Request, and submit permission when auto_submit is 1.",
+        "operationId": "bulk upload requests",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["csv_content"],
+                "properties": {
+                  "csv_content": {
+                    "type": "string",
+                    "description": "Raw CSV text including the header row"
+                  },
+                  "auto_submit": {
+                    "type": "integer",
+                    "enum": [0, 1],
+                    "default": 0,
+                    "description": "1 to submit newly created Requests. Merged drafts are not submitted."
+                  }
+                },
+                "example": {
+                  "csv_content": "Delivery Date,Customer,Department,Vegetable,Predicted Packages,UOM (g),Predicted Kg,Unit Price (SGD)\n2026-12-28,Customer A,Sales - GP,Kai Lan,50,200,10,2.50\n2026-12-28,Customer A,Sales - GP,Komatsuna,30,250,7.5,3.00",
+                  "auto_submit": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "message": {
+                      "created": ["REQ-00001"],
+                      "merged": [
+                        {
+                          "name": "REQ-00002",
+                          "added_items": ["PR-AV-KLL"]
+                        }
+                      ],
+                      "errors": [
+                        {
+                          "group": "2026-12-29 - Customer B",
+                          "error": "Delivery date 2026-12-29 is in the past"
+                        }
+                      ],
+                      "warnings": [
+                        {
+                          "row": 3,
+                          "message": "Vegetable 'Xyz' not found in Forecast Settings (row 3)"
+                        }
+                      ],
+                      "summary": "1 created, 1 merged, 1 errors"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission to create or submit Request"
+          },
+          "404": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
     "/erpnext.controllers.erp_api.create_finish_goods_stock": {
       "post": {
         "tags": ["POST"],
