@@ -123,6 +123,15 @@ class StockControllerGP(StockController):
 			gl_list, precision=precision, from_repost=frappe.flags.through_repost_item_valuation
 		)
 
+	def get_voucher_details(self, default_expense_account, default_cost_center, sle_map):
+		details = super().get_voucher_details(default_expense_account, default_cost_center, sle_map)
+		if self.doctype == "Stock Reconciliation":
+			# GP: item_code is needed to resolve the part number stock account
+			for d in details:
+				if not d.get("item_code") and sle_map.get(d.name):
+					d.item_code = sle_map[d.name][0].get("item_code")
+		return details
+
 	def add_internal_transfer_rounding_gl(
 		self, gl_list, warehouse_account, item_row, sle_list, sle_rounding_diff, operation
 	):

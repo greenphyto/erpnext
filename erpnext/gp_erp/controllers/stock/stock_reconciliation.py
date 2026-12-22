@@ -3,9 +3,10 @@ from frappe import _
 from frappe.utils import cint
 
 from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import StockReconciliation
+from erpnext.gp_erp.controllers.stock.stock_controller import StockControllerGP
 
 
-class StockReconciliationGP(StockReconciliation):
+class StockReconciliationGP(StockReconciliation, StockControllerGP):
     def before_save(self):
         if self.purpose == "Opening Stock":
             for d in self.items:

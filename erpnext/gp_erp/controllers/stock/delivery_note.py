@@ -6,9 +6,10 @@ import erpnext
 from erpnext.stock.doctype.delivery_note.delivery_note import DeliveryNote
 from erpnext.gp_erp.controllers.stock.batch import set_batch_nos
 from erpnext.stock.get_item_details import get_item_price
+from erpnext.gp_erp.controllers.stock.stock_controller import StockControllerGP
 
 
-class DeliveryNoteGP(DeliveryNote):
+class DeliveryNoteGP(DeliveryNote, StockControllerGP):
     def __init__(self, *args, **kwargs):
         super(DeliveryNoteGP, self).__init__(*args, **kwargs)
         if not cint(self.is_return):
