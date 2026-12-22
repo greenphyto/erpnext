@@ -9,11 +9,12 @@ from frappe import _
 from frappe.core.doctype.sync_log.sync_log import update_success, create_log, delete_log
 from frappe.utils import safe_abs as abs
 
-import json, math
+import json, math, re
 from erpnext import get_company_currency, get_default_company
 from bs4 import BeautifulSoup as bs
 from erpnext.stock import get_warehouse_account_map, get_item_account
 from erpnext.stock.doctype.batch.batch import get_batch_qty, make_batch
+from frappe.utils import strip_html_tags
 
 
 """
