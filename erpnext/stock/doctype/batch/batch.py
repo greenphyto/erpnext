@@ -6,13 +6,41 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.naming import make_autoname, revert_series_if_last
-from frappe.utils import cint, flt, get_link_to_form
+from frappe.utils import cint, flt, get_link_to_form, getdate, nowdate
 from frappe.utils.data import add_days
 from frappe.utils.jinja import render_template
 
 
 class UnableToSelectBatchError(frappe.ValidationError):
 	pass
+
+
+def get_batch_status(batch_qty, expiry_date):
+	if flt(batch_qty) <= 0:
+		return "Empty"
+	if expiry_date and getdate(expiry_date) < getdate():
+		return "Expired"
+	return "Active"
+
+
+def update_batch_status(batch_no=None):
+	"""Recalculate Batch.status for one batch, or for all batches if batch_no is not given.
+
+	Needed because expiry depends on the date, so no Stock Ledger Entry is posted when a batch expires.
+	Rule must stay the same as get_batch_status.
+	"""
+	new_status = """case
+		when ifnull(batch_qty, 0) <= 0 then 'Empty'
+		when expiry_date < %(today)s then 'Expired'
+		else 'Active'
+	end"""
+	condition = "and name = %(batch_no)s" if batch_no else ""
+
+	frappe.db.sql(
+		f"""update `tabBatch` set status = {new_status}
+		where not (status <=> {new_status}) {condition}""",
+		{"today": nowdate(), "batch_no": batch_no},
+	)
 
 
 def get_name_from_hash():

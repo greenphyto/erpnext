@@ -32,7 +32,7 @@ from datetime import datetime, timedelta
 # from erpnext.stock.utils import get_default_warehouse
 from erpnext.stock.stock_ledger import get_valuation_rate
 from erpnext.setup.doctype.company.company import switch_to_company_admin
-from erpnext.stock.doctype.batch.batch import get_batch_qty, make_batch
+from erpnext.stock.doctype.batch.batch import get_batch_qty, make_batch, update_batch_status
 from erpnext.buying.doctype.request.request import (
 	_get_forecast_settings,
 	_resolve_item,
@@ -1065,6 +1065,7 @@ def _submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate
 	for d in se_doc.get("items"):
 		if d.is_finished_item:
 			frappe.db.set_value("Batch", d.batch_no, "expiry_date", getdate(expiryDate))
+			update_batch_status(d.batch_no)
 			create_do_based_on_work_order(se_doc.work_order, d.qty, d.t_warehouse, d.batch_no)
 
 	update_log("Work Order", data_name, "Work Order", work_order_name)
