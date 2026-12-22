@@ -3,6 +3,8 @@ import re
 import frappe
 from frappe.utils import add_days, cint, cstr, flt, getdate, nowdate
 
+from erpnext.stock.doctype.batch.batch import update_batch_status
+
 """
 Tools to prepare and fix batches of a draft Sales Invoice that references Delivery Notes.
 
@@ -221,6 +223,7 @@ def reactivate_batches(batches):
 			print("  {0}: keep {1}".format(batch, row.expiry_date))
 			continue
 		frappe.db.set_value("Batch", batch, {"expiry_date": new_expiry, "disabled": 0}, update_modified=False)
+		update_batch_status(batch)
 		updated += 1
 		print("  {0}: {1} -> {2}{3}".format(batch, row.expiry_date, new_expiry, " (was disabled)" if row.disabled else ""))
 	frappe.db.commit()
