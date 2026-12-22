@@ -54,6 +54,8 @@ class TestRawMaterialMoreThan1Year(FrappeTestCase):
 		captured = {}
 
 		def fake_get_all(doctype, filters=None, fields=None, order_by=None, **kwargs):
+			if doctype == "Item":
+				return ["ITEM-B-1"]
 			if doctype == "Batch":
 				captured["filters"] = filters
 				captured["order_by"] = order_by
@@ -69,6 +71,10 @@ class TestRawMaterialMoreThan1Year(FrappeTestCase):
 		age_key = "ifnull(last_audited, manufacturing_date)"
 		self.assertIn(age_key, captured["filters"])
 		self.assertEqual(captured["filters"][age_key][0], "<=")
+
+		# item group comes from the Item master, not the copy on Batch
+		self.assertEqual(captured["filters"]["item"], ["in", ["ITEM-B-1"]])
+		self.assertNotIn("item_group", captured["filters"])
 
 		# plain manufacturing_date must NOT be used as the aging filter anymore
 		self.assertNotIn("manufacturing_date", captured["filters"])
@@ -93,8 +99,8 @@ class TestRawMaterialMoreThan1Year(FrappeTestCase):
 		) as mock_get_doc:
 			result = notify_raw_material_more_than_1_year(dry_run=True)
 
-		self.assertEqual({b.name for b in result.written_off}, {"B-1"})
-		self.assertEqual({b.name for b in result.notified}, {"B-2"})
+		self.assertEqual(result.written_off, 1)
+		self.assertEqual(result.notified, 1)
 		self.assertTrue(result.dry_run)
 
 		# stock lookup is allowed (read-only) but nothing is mutated
@@ -134,9 +140,8 @@ class TestRawMaterialMoreThan1Year(FrappeTestCase):
 		self.assertEqual(args[0], "Comp A")
 		self.assertEqual({r.batch for r in args[1]}, {"B-low1", "B-low2"})
 
-		# both scrapped batches get disabled
-		disabled = {c.args[0:3] for c in mock_set_value.call_args_list}
-		self.assertEqual(disabled, {("Batch", "B-low1", "disabled"), ("Batch", "B-low2", "disabled")})
+		# batches stay enabled so the FOMS batch status sync still picks them up
+		mock_set_value.assert_not_called()
 
 		# high-value batch goes to the notification
 		mock_get_doc.assert_called_once_with("Notification", "Raw Material more than 1 year")
@@ -144,8 +149,8 @@ class TestRawMaterialMoreThan1Year(FrappeTestCase):
 		self.assertEqual({b.name for b in sent_doc.doc_list}, {"B-high"})
 		self.assertEqual(sent_doc.total_stock_value, 250.0)
 
-		self.assertEqual({b.name for b in result.written_off}, {"B-low1", "B-low2"})
-		self.assertEqual({b.name for b in result.notified}, {"B-high"})
+		self.assertEqual(result.written_off, 2)
+		self.assertEqual(result.notified, 1)
 
 	def test_live_run_one_entry_per_company(self):
 		company_rows = {
@@ -165,7 +170,7 @@ class TestRawMaterialMoreThan1Year(FrappeTestCase):
 
 		# two companies -> two Stock Entries
 		self.assertEqual(mock_make_se.call_count, 2)
-		self.assertEqual(mock_set_value.call_count, 2)
+		mock_set_value.assert_not_called()
 
 	def test_dry_run_batches_helper(self):
 		company_rows = {

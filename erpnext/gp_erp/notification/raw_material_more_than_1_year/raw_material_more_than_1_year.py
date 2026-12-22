@@ -27,10 +27,16 @@ def get_aged_raw_material_batches():
 	"""
 	one_year_ago = add_days(today(), -365)
 
+	# Take the item group from the Item master: the copy on Batch goes stale when
+	# an item is moved to another group after the batch was created.
+	raw_materials = frappe.get_all("Item", filters={"item_group": "Raw Material"}, pluck="name")
+	if not raw_materials:
+		return []
+
 	batches = frappe.get_all(
 		"Batch",
 		filters={
-			"item_group": "Raw Material",
+			"item": ["in", raw_materials],
 			"batch_qty": [">", 0],
 			"disabled": 0,
 			# batch with expiry_date is considered already curated by user, skip it
