@@ -745,6 +745,8 @@ def make_contact(args, is_primary_contact=1):
 	else:
 		values.update(
 			{
+				# First Name is mandatory in Contact, also for a company
+				"first_name": args.get(party_name_key),
 				"company_name": args.get(party_name_key),
 			}
 		)

@@ -1,7 +1,7 @@
 import os
 import frappe
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 SITE_NAME = os.environ.get("FRAPPE_SITE", "test5-15")
 SITES_PATH = "/workspace/development/gp-frappe-bench/sites"
@@ -141,6 +141,41 @@ class TestFomsEnabled(unittest.TestCase):
 		self.assertTrue(self.is_enabled("foms-api.greenphyto.com"))
 		self.assertFalse(self.is_enabled("foms-candidate-api.greenphyto.com"))
 		self.assertFalse(self.is_enabled(None, enable=0))
+
+
+class TestFomsCustomerSync(unittest.TestCase):
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def make_customer(self, company="Greenphyto Pte Ltd", **values):
+		doc = frappe.get_doc({
+			"doctype": "Customer",
+			"customer_name": f"TEST-Customer {frappe.generate_hash(length=6)}",
+			"customer_type": "Company",
+			"company": company,
+			**values,
+		})
+		doc.flags.ignore_syncing = True
+		return doc.insert()
+
+	def test_company_customer_with_email_creates_contact(self):
+		"""Contact needs a First Name, so saving a company with an email or phone must set it."""
+		customer = self.make_customer(email_id="test@example.com", mobile_no="+6591234567")
+		contact = frappe.get_doc("Contact", customer.customer_primary_contact)
+
+		self.assertEqual(contact.first_name, customer.customer_name)
+		self.assertEqual(contact.company_name, customer.customer_name)
+		self.assertEqual(contact.email_id, "test@example.com")
+
+	def test_only_allowed_company_is_sent(self):
+		from erpnext.controllers import foms
+
+		for company, sent in (("Greenphyto Pte Ltd", 1), ("Arber Pte Ltd", 0)):
+			customer = self.make_customer(company)
+			api = MagicMock()
+			api.create_or_update_customer.return_value = {"id": 1, "customerRefNo": customer.customer_code}
+			foms._update_foms_customer(frappe._dict(docname=customer.name, update_type="Update"), api)
+			self.assertEqual(api.create_or_update_customer.call_count, sent, company)
 
 
 if __name__ == "__main__":

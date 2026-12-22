@@ -886,7 +886,7 @@ def _update_foms_customer(log, api=None):
 	if not api:
 		api = FomsAPI()
 
-	if not is_allowed_foms_company():
+	if not is_allowed_foms_company(frappe.db.get_value("Customer", log.docname, "company")):
 		return
 	
 	api.log = log
