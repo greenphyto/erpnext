@@ -86,6 +86,7 @@
   "account_for_product_scrap",
   "account_for_raw_material_scrap",
   "account_for_rnd_item_scrap",
+  "expiry_days_product",
   "exchange_gain__loss_section",
   "exchange_gain_loss_account",
   "column_break_sttp",
@@ -125,6 +126,7 @@
   "buying_and_selling_tab",
   "sales_settings",
   "default_buying_terms",
+  "default_accepted_warehouse",
   "sales_monthly_history",
   "monthly_sales_target",
   "total_monthly_sales",
@@ -147,6 +149,7 @@
   "auto_accounting_for_stock_settings",
   "enable_perpetual_inventory",
   "enable_provisional_accounting_for_non_stock_items",
+  "enable_auto_batch",
   "default_inventory_account",
   "stock_adjustment_account",
   "default_in_transit_warehouse",
@@ -712,6 +715,12 @@
    "options": "Terms and Conditions"
   },
   {
+   "fieldname": "default_accepted_warehouse",
+   "fieldtype": "Link",
+   "label": "Default Accepted Warehouse",
+   "options": "Warehouse"
+  },
+  {
    "fieldname": "default_in_transit_warehouse",
    "fieldtype": "Link",
    "label": "Default In-Transit Warehouse",
@@ -748,6 +757,12 @@
    "fieldname": "enable_provisional_accounting_for_non_stock_items",
    "fieldtype": "Check",
    "label": "Enable Provisional Accounting For Non Stock Items"
+  },
+  {
+   "default": "0",
+   "fieldname": "enable_auto_batch",
+   "fieldtype": "Check",
+   "label": "Enable Auto Batch"
   },
   {
    "fieldname": "default_provisional_account",
@@ -1159,6 +1174,11 @@
    "options": "Account"
   },
   {
+   "fieldname": "expiry_days_product",
+   "fieldtype": "Int",
+   "label": "Expiry Days Product"
+  },
+  {
    "fieldname": "donation_warehouse",
    "fieldtype": "Link",
    "label": "Donation Warehouse",
@@ -1170,7 +1190,7 @@
  "image_field": "company_logo",
  "is_tree": 1,
  "links": [],
- "modified": "2026-09-11 15:17:18.176249",
+ "modified": "2026-12-22 15:30:00.000000",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Company",

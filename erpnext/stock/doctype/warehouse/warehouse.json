@@ -41,6 +41,8 @@
   "old_parent",
   "foms_id",
   "foms_name",
+  "allow_expired_product",
+  "expiry_days_product",
   "is_wip_warehouse",
   "only_for_item",
   "rack_details_section",
@@ -302,6 +304,18 @@
    "read_only": 1
   },
   {
+   "default": "0",
+   "fieldname": "allow_expired_product",
+   "fieldtype": "Check",
+   "label": "Allow Expired Product"
+  },
+  {
+   "description": "This will overide expiry days from the company settings",
+   "fieldname": "expiry_days_product",
+   "fieldtype": "Int",
+   "label": "Expiry Days Product"
+  },
+  {
    "allow_in_quick_entry": 1,
    "fieldname": "rack_details_section",
    "fieldtype": "Section Break",
@@ -374,7 +388,7 @@
  "idx": 1,
  "is_tree": 1,
  "links": [],
- "modified": "2026-07-29 08:46:06.575197",
+ "modified": "2026-12-22 15:30:00.000000",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Warehouse",

@@ -47,6 +47,18 @@ frappe.ui.form.on('Scrap Items', {
 		frappe.model.set_value(cdt,cdn, "cur_qty", "");
 		frappe.model.set_value(cdt,cdn, "uom", "");
 		frm.cscript.add_expense_account(frm, cdt, cdn);
+	},
+	batch: function(frm,cdt,cdn){
+		var row = locals[cdt][cdn];
+		if (row.batch) {
+			frappe.call({
+				method: "erpnext.gp_erp.doctype.scrap_request.scrap_request.get_current_batch_qty",
+				args: {batch: row.batch},
+				callback: function(r) {
+					frappe.model.set_value(cdt, cdn, "cur_qty", r.message || 0);
+				}
+			});
+		}
 	}
 })
 
