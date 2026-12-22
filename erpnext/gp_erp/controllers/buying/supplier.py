@@ -8,6 +8,12 @@ from erpnext.buying.doctype.supplier.supplier import Supplier
 
 
 class SupplierGP(Supplier):
+    def validate(self):
+        self.set_code()
+        self.update_series()
+        self.set_account_default()
+        super(SupplierGP, self).validate()
+
     def validate_internal_supplier(self):
         if not self.is_internal_supplier:
             self.represents_company = ""
@@ -22,7 +28,9 @@ class SupplierGP(Supplier):
         series = self.supplier_code_series or "S0.####"
         if comp_abbr and comp_abbr not in series:
             series = comp_abbr + series
-            self.supplier_code_series = series
+            # a company without its own series in the list still gets a code
+            if series in (self.meta.get_field("supplier_code_series").options or "").split("\n"):
+                self.supplier_code_series = series
         if not self.supplier_code:
             self.supplier_code = parse_naming_series(series, doc=self)
         if self.supplier_code and not force:
@@ -51,6 +59,8 @@ class SupplierGP(Supplier):
         self.validate_item_supplier(after_insert=1)
 
     def update_series(self):
+        if not self.supplier_code_series:
+            return
         next_series = _get_exists_series(self.supplier_code_series)
         if next_series == self.supplier_code:
             parse_naming_series(self.supplier_code_series, doc=self)
@@ -103,6 +113,17 @@ def has_permission(doc, user):
 
     if doc.is_internal_supplier:
         return True
+
+
+@frappe.whitelist()
+def get_exists_series(series, doctype="", name="", field_series="", field_code=""):
+    """Next code of the series, or the current code when the series is not changed."""
+    if doctype and name:
+        current = frappe.db.get_value(doctype, name, [field_series, field_code], as_dict=True)
+        if current and current[field_series] == series:
+            return current[field_code]
+
+    return _get_exists_series(series)
 
 
 def _get_exists_series(series):

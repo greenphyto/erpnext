@@ -178,5 +178,46 @@ class TestFomsCustomerSync(unittest.TestCase):
 			self.assertEqual(api.create_or_update_customer.call_count, sent, company)
 
 
+class TestFomsSupplierSync(unittest.TestCase):
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def make_supplier(self, company="Greenphyto Pte Ltd", **values):
+		doc = frappe.get_doc({
+			"doctype": "Supplier",
+			"supplier_name": f"TEST-Supplier {frappe.generate_hash(length=6)}",
+			"supplier_type": "Company",
+			"company": company,
+			**values,
+		})
+		doc.flags.ignore_syncing = True
+		return doc.insert()
+
+	def test_code_is_generated_and_series_moves_on(self):
+		from erpnext.gp_erp.controllers.buying.supplier import get_exists_series
+
+		self.assertNotEqual(self.make_supplier().supplier_code, self.make_supplier().supplier_code)
+
+		# the form fills the next code, saving must use it up
+		code = get_exists_series("S1.####")
+		supplier = self.make_supplier(supplier_code_series="S1.####", supplier_code=code)
+		self.assertEqual(supplier.supplier_code, code)
+		self.assertNotEqual(get_exists_series("S1.####"), code)
+		self.assertEqual(
+			get_exists_series("S1.####", "Supplier", supplier.name, "supplier_code_series", "supplier_code"), code
+		)
+
+	def test_only_allowed_company_is_sent(self):
+		from erpnext.controllers import foms
+
+		for company, sent in (("Greenphyto Pte Ltd", 1), ("Arber Pte Ltd", 0)):
+			supplier = self.make_supplier(company)
+			self.assertTrue(supplier.supplier_code)
+			api = MagicMock()
+			api.create_or_update_supplier.return_value = {"id": 1, "supplierID": supplier.supplier_code}
+			foms._update_foms_supplier(frappe._dict(docname=supplier.name, update_type="Update"), api)
+			self.assertEqual(api.create_or_update_supplier.call_count, sent, company)
+
+
 if __name__ == "__main__":
 	unittest.main()

@@ -35,7 +35,7 @@ frappe.ui.form.on("Supplier", {
 
 	supplier_code_series: function(frm) {
 		frappe.call({
-			method: "erpnext.buying.doctype.supplier.supplier.get_exists_series",
+			method: "erpnext.gp_erp.controllers.buying.supplier.get_exists_series",
 			args: {
 				"series": frm.doc.supplier_code_series,
 				"doctype": frm.doc.doctype,
