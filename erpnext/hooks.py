@@ -422,6 +422,7 @@ doc_events = {
         "on_cancel":"erpnext.controllers.foms.sync_log",
 	},
     "Item": {
+        "after_insert":"erpnext.controllers.foms.sync_new_raw_material_item",
         "validate":[
 			"erpnext.stock.doctype.item.item.update_item_pic",
             "erpnext.foms.doctype.rate_card.rate_card.update_bom_item"
@@ -815,7 +816,8 @@ sync_log_method = {
     8:"erpnext.controllers.foms._update_foms_department",
     9:"erpnext.controllers.foms._sync_delivery_note2",
     10:"erpnext.controllers.foms._update_foms_forecast",
-    11:"erpnext.controllers.foms.update_stock_entry"
+    11:"erpnext.controllers.foms.update_stock_entry",
+    13:"erpnext.controllers.foms._update_foms_item"
 }
 
 get_email_default = "erpnext.controllers.email.get_last_email_default"
