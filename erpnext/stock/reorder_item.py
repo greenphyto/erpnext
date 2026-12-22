@@ -307,11 +307,48 @@ def send_email_notification(mr_list):
 					"item_name":d.item_name,
 					"actual_qty":d.actual_qty,
 					"safety_stock":d.safety_stock,
-					"warehouse":d.warehouse
+					"warehouse":d.warehouse,
+					"stock_value":get_stock_value_by_batch(d.item_code, d.warehouse)
 				})
 				done_list.append(key)
 	
 	send_email_alert_low_stock(item_list)
+
+def get_stock_value_by_batch(item_code, warehouse):
+	"""Stock balance value (company currency) = sum of batch valuation rate x batch qty.
+	Valuation rate of a batch is taken from its latest Stock Ledger Entry.
+	Items without batch fall back to Bin valuation rate x actual qty."""
+	batches = frappe.db.sql(
+		"""
+		select batch_no, sum(actual_qty) as qty
+		from `tabStock Ledger Entry`
+		where item_code = %s and warehouse = %s and is_cancelled = 0
+			and ifnull(batch_no, '') != ''
+		group by batch_no
+		having sum(actual_qty) > 0
+		""",
+		(item_code, warehouse),
+		as_dict=True,
+	)
+
+	total = 0.0
+	for b in batches:
+		rate = frappe.db.get_value(
+			"Stock Ledger Entry",
+			{"item_code": item_code, "warehouse": warehouse, "batch_no": b.batch_no, "is_cancelled": 0},
+			"valuation_rate",
+			order_by="posting_date desc, posting_time desc, creation desc",
+		)
+		total += flt(rate) * flt(b.qty)
+
+	if not batches:
+		bin_data = frappe.db.get_value(
+			"Bin", {"item_code": item_code, "warehouse": warehouse}, ["actual_qty", "valuation_rate"], as_dict=True
+		)
+		if bin_data:
+			total = flt(bin_data.actual_qty) * flt(bin_data.valuation_rate)
+
+	return flt(total, 2)
 
 def send_email_alert_low_stock(item_list):
 	doc_notif = frappe.get_doc("Notification", "Low Stock Alert")

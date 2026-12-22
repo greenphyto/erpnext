@@ -10,6 +10,7 @@
       <th>Safety Stock</th>
       <th>Current Quantity</th>
       <th>Warehouse</th>
+      <th>Stock Value (SGD)</th>
     </tr>
   </thead>
   <tbody>
@@ -20,6 +21,7 @@
       <td>{{ row.safety_stock }}</td>
       <td>{{ row.actual_qty }}</td>
       <td>{{ row.warehouse }}</td>
+      <td>{{ "%.2f"|format(row.stock_value or 0) }}</td>
     </tr>
     {% endfor %}
   </tbody>
