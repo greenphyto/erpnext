@@ -713,11 +713,16 @@ Return refined JSON:"""
 		# set historical data
 		self.get_historic_data(doc)
 
-		# Apply tax template: prefer from extraction data, fallback to company default
+		# Apply tax template: extraction data, then the Purchase Order, then the company's default template
 		summary_info = data.get("summary") or {}
 		tax_template = summary_info.get("tax_template") or summary_info.get("taxes_and_charges") or ""
+		po_tax_template = frappe.db.get_value("Purchase Order", po_ref, "taxes_and_charges")
 		if tax_template and frappe.db.exists("Purchase Taxes and Charges Template", tax_template):
 			doc.taxes_and_charges = tax_template
+		elif po_tax_template and frappe.db.exists(
+			"Purchase Taxes and Charges Template", {"name": po_tax_template, "disabled": 0}
+		):
+			doc.taxes_and_charges = po_tax_template
 		else:
 			doc.taxes_and_charges = get_gst_template(self.company)
 		doc.set_other_charges()

@@ -368,6 +368,12 @@ class AccountsController(TransactionBase):
 					if hasattr(item, field):
 						item.set(field, 0)
 
+	def set_default_number_fields(self):
+		"""Set empty Currency/Float/Int fields to 0, so calculations never meet None."""
+		for df in self.meta.fields:
+			if df.fieldtype in ("Currency", "Float", "Int") and self.get(df.fieldname) in (None, ""):
+				self.set(df.fieldname, 0)
+
 	def before_cancel(self):
 		validate_einvoice_fields(self)
 
