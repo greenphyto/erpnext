@@ -13,6 +13,7 @@ from erpnext import get_company_currency, get_default_company
 from bs4 import BeautifulSoup as bs
 from erpnext.stock import get_warehouse_account_map, get_item_account
 from erpnext.stock.doctype.batch.batch import get_batch_qty, get_batches, make_batch
+from erpnext.stock.serial_batch_bundle import get_batch_nos
 from frappe.utils import strip_html_tags
 
 
@@ -506,38 +507,37 @@ def _update_stock_receipt(log, api=None):
 	if not is_allowed_foms_company(doc=doc):
 		return
 
-	is_cancel = doc.docstatus == 2
+	if doc.docstatus == 2:
+		_delete_receipt_batches(doc, api)
+		return
 
 	for d in doc.get("items"):
 		if d.item_group in ITEM_GROUP_NOT_SYNC:
 			continue
 
-		sle = get_ledger_info(doc, d.item_code, d.batch_no, cancel=is_cancel)
-		qty_data = get_batch_qty(sle.batch_no)
+		for batch_no in get_receipt_row_batches(d):
+			batch = frappe.db.get_value("Batch", batch_no, ["foms_id", "expiry_date"], as_dict=1)
+			if not batch or cint(batch.foms_id):
+				continue
 
-		batch_foms_id = cint(sle.foms_id)
-
-		if batch_foms_id and not is_cancel:
-			continue
-
-		if frappe.db.exists("Batch", d.batch_no):
-			expiry_date = frappe.get_value("Batch", d.batch_no, "expiry_date")
 			warehouse_id = cint(frappe.get_value("Warehouse", d.warehouse, "foms_id"))
 			supplier_id = cint(frappe.get_value("Supplier", doc.supplier, "foms_id"))
 			raw_id = cint(frappe.get_value("Item", d.item_code, "foms_raw_id"))
 
-			qty = 0
-			for qd in qty_data:
-				if qd.get("warehouse") == d.warehouse:
-					qty = flt(qd.get("qty"))
+			# balance of this batch only, expired and reserved stock is still physically there
+			qty = flt(
+				get_batch_qty(
+					batch_no, d.warehouse, for_stock_levels=True, ignore_reserved_stock=True
+				)
+			)
 
 			# need convert current PR receive to item default
 			data = {
-				"id": batch_foms_id,
+				"id": 0,
 				"rawMaterialId": raw_id,
-				"batchRefNo": d.batch_no,
+				"batchRefNo": batch_no,
 				"dateOfCreation": doc.creation,
-				"expiryDate": add_days( getdate(expiry_date), -1),
+				"expiryDate": add_days( getdate(batch.expiry_date), -1),
 				"warehouseId": warehouse_id,
 				"supplierId": supplier_id,
 				"quantity": qty
@@ -545,39 +545,39 @@ def _update_stock_receipt(log, api=None):
 
 			res = api.update_raw_material_receipt(data)
 			if res:
-				frappe.db.set_value("Batch", d.batch_no, "foms_id", res.get('id'))
-				frappe.db.set_value("Batch", d.batch_no, "foms_name", res.get('batchRefNo'))
-		else:
-			api.delete_batch_no(batch_foms_id)
+				frappe.db.set_value("Batch", batch_no, "foms_id", res.get('id'))
+				frappe.db.set_value("Batch", batch_no, "foms_name", res.get('batchRefNo'))
 
-def get_ledger_info(doc, item_code, batch_no=None, cancel=False):
-	# return batch_no, actual_qty, foms_id
-	dt = frappe.db.get_value("Stock Ledger Entry", {
-			"voucher_no":doc.name,
-			"voucher_type":doc.doctype,
-			"item_code":item_code,
-			"is_cancelled":cint(cancel),
-			"batch_no":batch_no
-		}, ['batch_no', "actual_qty"]) or ("", "")
-	batch_no, actual_qty = dt 
+def get_receipt_row_batches(row):
+	# since v15 the batch can live in the Serial and Batch Bundle instead of the row
+	if row.batch_no:
+		return [row.batch_no]
 
-	if not cancel:
-		foms_id = frappe.get_value("Batch", batch_no, "foms_id")
-	else:
-		# get from deleted
-		data = frappe.db.get_value("Deleted Document", {
-			"deleted_name":batch_no,
-			"deleted_doctype":"Batch",
-			"restored":0
-		}, "data") or "{{}}"
-		data = json.loads(data)
-		foms_id = data.get("foms_id")
-	
-	return frappe._dict({
-		"batch_no":batch_no, 
-		"qty":actual_qty, 
-		"foms_id":foms_id
-	})
+	return list(get_batch_nos(row.serial_and_batch_bundle))
+
+def _delete_receipt_batches(doc, api):
+	# cancel clears batch and bundle on the receipt rows, so read them from the ledger
+	voucher = {"voucher_type": doc.doctype, "voucher_no": doc.name}
+	batch_nos = set(frappe.db.get_all("Stock Ledger Entry", voucher, pluck="batch_no"))
+	bundles = frappe.db.get_all("Serial and Batch Bundle", voucher, pluck="name")
+	if bundles:
+		batch_nos.update(
+			frappe.db.get_all("Serial and Batch Entry", {"parent": ("in", bundles)}, pluck="batch_no")
+		)
+
+	for batch_no in filter(None, batch_nos):
+		batch = frappe.db.get_value("Batch", batch_no, ["foms_id", "reference_name"], as_dict=1)
+		deleted = not batch
+		if deleted:
+			batch = get_deleted_document("Batch", batch_no)
+
+		# a batch that existed before this receipt stays in FOMS
+		if batch.get("reference_name") != doc.name or not cint(batch.get("foms_id")):
+			continue
+
+		api.delete_batch_no(cint(batch.get("foms_id")))
+		if not deleted and api.last_result.status_code == 200:
+			frappe.db.set_value("Batch", batch_no, {"foms_id": None, "foms_name": None})
 
 # RAW MATERIAL RECEIPT
 def update_stock_entry_receipt():
