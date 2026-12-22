@@ -13,10 +13,13 @@
             <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Warehouse</th>
             <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Qty</th>
             <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">UOM</th>
+            <th style="border: 1px solid #ddd; padding: 8px; text-align: right;">Valuation Rate (SGD)</th>
+            <th style="border: 1px solid #ddd; padding: 8px; text-align: right;">Value (SGD)</th>
         </tr>
     </thead>
     <tbody>
         {% for d in doc.items %}
+        {% set rate = frappe.db.get_value("Stock Ledger Entry", {"voucher_type": doc.doctype, "voucher_no": doc.name, "voucher_detail_no": d.name, "is_cancelled": 0}, "valuation_rate") or d.valuation_rate or 0 %}
         <tr>
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.item_code }}</td>
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.item_name }}</td>
@@ -24,6 +27,8 @@
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.s_warehouse }}</td>
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.qty }}</td>
             <td style="border: 1px solid #ddd; padding: 8px;">{{ d.uom }}</td>
+            <td style="border: 1px solid #ddd; padding: 8px; text-align: right;">{{ "%.2f"|format(rate) }}</td>
+            <td style="border: 1px solid #ddd; padding: 8px; text-align: right;">{{ "%.2f"|format(rate * d.qty) }}</td>
         </tr>
         {% endfor %}
     </tbody>
