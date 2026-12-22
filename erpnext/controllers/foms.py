@@ -379,15 +379,35 @@ def get_product_storage_duration(product_id, api=None):
 	return res.get("recipeControlForStorage", {}).get("recipeControlValue") or 30
 	
 # WAREHOUSE
+def sync_warehouse(doc, method=""):
+	sync_log(doc, method)
+
+	# The sync stores the FOMS reference on its own copy of the document. Put it on this one too,
+	# otherwise the form gets a copy without it and the next save clears it.
+	reference = frappe.db.get_value("Warehouse", doc.name, ["foms_id", "foms_name"], as_dict=True)
+	if reference:
+		doc.update(reference)
+
 def update_warehouse():
 	sync_controller("Warehouse", _update_warehouse)
+
+def get_foms_warehouse_code(doc):
+	"""Return the FOMS warehouseID (12 characters at most), unique among ERP warehouses."""
+	if doc.foms_id and doc.foms_name:
+		return doc.foms_name
+
+	code = doc.name[:12]
+	number = 2
+	while frappe.db.exists("Warehouse", {"foms_name": code, "name": ["!=", doc.name]}):
+		suffix = f"-{number}"
+		code = doc.name[:12 - len(suffix)] + suffix
+		number += 1
+
+	return code
 
 def _update_warehouse(log, api=None):
 	if not api:
 		api = FomsAPI()
-
-	if not is_allowed_foms_company():
-		return
 
 	api.log = log
 
@@ -396,8 +416,10 @@ def _update_warehouse(log, api=None):
 		name = frappe.db.exists("Warehouse", log.docname)
 		if name:
 			doc = frappe.get_doc("Warehouse", log.docname)
-			wh_id = doc.name[:12]
-			# wh_id = doc.name
+			if not is_allowed_foms_company(doc=doc):
+				return
+
+			wh_id = get_foms_warehouse_code(doc)
 			data = {
 				"farmId": farm_id,
 				"warehouseID": wh_id,
@@ -416,7 +438,9 @@ def _update_warehouse(log, api=None):
 				data["id"] = doc.foms_id 
 
 			res = api.update_warehouse(data)
-			update_reff_id(res, doc, "warehouseID")
+			if res and "id" in res:
+				# keep `modified`, the form that triggered this sync is still using it
+				doc.db_set({"foms_id": res["id"], "foms_name": res.get("warehouseID")}, update_modified=False)
 			return res
 	else:
 		doc_data = get_deleted_document("Warehouse", log.docname)

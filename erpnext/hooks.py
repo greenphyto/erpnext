@@ -506,7 +506,7 @@ doc_events = {
 		"after_delete": "erpnext.controllers.foms.sync_log",
 	},
 	"Warehouse": {
-		"validate": "erpnext.controllers.foms.sync_log",
+		"on_update": "erpnext.controllers.foms.sync_warehouse",
 		"after_delete": "erpnext.controllers.foms.sync_log",
 	},
 	"Stock Reconciliation": {

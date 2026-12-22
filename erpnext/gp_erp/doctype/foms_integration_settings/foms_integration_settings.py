@@ -8,6 +8,10 @@ from frappe.model.document import Document
 from frappe.utils import cint, flt
 from frappe.core.doctype.sync_log.sync_log import update_success, update_error
 
+# (connect, read) in seconds. Sync runs while a document is being saved, so an unreachable FOMS must fail
+# fast. Reads stay unlimited, some lists are slow.
+TIMEOUT = (10, None)
+
 class FOMSIntegrationSettings(Document):
 	@frappe.whitelist()
 	def get_raw_material(self):
@@ -172,7 +176,7 @@ class FomsAPI():
 			"userNameOrEmailAddress": self.settings.user,
 			"password": self.settings.get_password("password"),
 			"rememberClient":True
-		}))
+		}), timeout=TIMEOUT)
 		if res.status_code == 200:
 			data = res.json()
 			if data.get("result") and data['result'].get("accessToken"):
@@ -206,11 +210,11 @@ class FomsAPI():
 		url = self.get_url(method)
 		self.get_login()
 		if req == "POST":
-			res = self.session.post(url, data=data, params=params)
+			res = self.session.post(url, data=data, params=params, timeout=TIMEOUT)
 		elif req == "DELETE":
-			res = self.session.delete(url, data=data, params=params)
+			res = self.session.delete(url, data=data, params=params, timeout=TIMEOUT)
 		else:
-			res = self.session.get(url, data=data, params=params)
+			res = self.session.get(url, data=data, params=params, timeout=TIMEOUT)
 
 		self.last_result = res
 		self.request_detail = {

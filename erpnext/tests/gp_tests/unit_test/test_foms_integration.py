@@ -1,6 +1,7 @@
 import os
 import frappe
 import unittest
+from unittest.mock import patch
 
 SITE_NAME = os.environ.get("FRAPPE_SITE", "test5-15")
 SITES_PATH = "/workspace/development/gp-frappe-bench/sites"
@@ -68,6 +69,57 @@ class TestFomsConvertData(unittest.TestCase):
 		self.assertEqual(result[0], "")
 		self.assertEqual(result[1], "hello")
 		self.assertEqual(result[2]["x"], "")
+
+
+
+class TestFomsWarehouseSync(unittest.TestCase):
+	"""GP-093: every warehouse is sent on creation, keeps its FOMS ID, and has its own identifier."""
+
+	def setUp(self):
+		from erpnext.gp_erp.doctype.foms_integration_settings.foms_integration_settings import FomsAPI
+
+		self.sent = []
+
+		def update_warehouse(api, data):
+			self.sent.append(data)
+			return {"id": data.get("id") or 9000 + len(self.sent), "warehouseID": data["warehouseID"]}
+
+		for target in (
+			patch.object(FomsAPI, "update_warehouse", update_warehouse),
+			patch("erpnext.controllers.foms.is_enable_integration", return_value=True),
+		):
+			target.start()
+			self.addCleanup(target.stop)
+		self.addCleanup(frappe.db.rollback)
+
+	def make(self, name, company="Greenphyto Pte Ltd"):
+		return frappe.get_doc(
+			{"doctype": "Warehouse", "warehouse_name": name, "company": company}
+		).insert()
+
+	def test_create_and_update_two_warehouses(self):
+		docs = [self.make("GP093-SameName One"), self.make("GP093-SameName Two")]
+		self.assertEqual([d["warehouseName"] for d in self.sent], [d.warehouse_name for d in docs])
+		self.assertNotEqual(self.sent[0]["warehouseID"], self.sent[1]["warehouseID"])
+		self.assertTrue(all(len(d["warehouseID"]) <= 12 for d in self.sent))
+
+		for doc in docs:
+			foms_id, foms_name = doc.foms_id, doc.foms_name
+			self.assertTrue(foms_id)
+
+			# save what the form received, as a user would
+			doc = frappe.get_doc(doc.as_dict())
+			doc.lane_no = "7"
+			doc.save()
+
+			self.assertEqual(self.sent[-1]["id"], foms_id)
+			self.assertEqual(self.sent[-1]["warehouseID"], foms_name)
+			self.assertEqual(self.sent[-1]["noOfLane"], 7)
+			self.assertEqual(str(frappe.db.get_value("Warehouse", doc.name, "foms_id")), str(foms_id))
+
+	def test_other_company_is_not_sent(self):
+		self.make("GP093 Other", company="Arber Pte Ltd")
+		self.assertEqual(self.sent, [])
 
 
 if __name__ == "__main__":
