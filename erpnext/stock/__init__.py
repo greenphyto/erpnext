@@ -46,12 +46,74 @@ def get_warehouse_account_map(company=None):
 			if d.account:
 				d.account_currency = frappe.db.get_value("Account", d.account, "account_currency", cache=True)
 				warehouse_account.setdefault(d.name, d)
+
+		# GP: item/part number accounts, format {item_code: account}
+		if company:
+			warehouse_account.update(get_part_number_account_settings(company))
+
+		# GP: WIP account, global and per operation
+		add_wip_account_map(warehouse_account, company)
+
 		if company:
 			frappe.flags.warehouse_account_map[company] = warehouse_account
 		else:
 			frappe.flags.warehouse_account_map = warehouse_account
 
 	return frappe.flags.warehouse_account_map.get(company) or frappe.flags.warehouse_account_map
+
+def get_part_number_account_settings(company):
+	item_account = frappe._dict()
+	if not frappe.db.exists("Part Number Settings", company):
+		return item_account
+
+	doc = frappe.get_doc("Part Number Settings", company)
+	for d in doc.get("data_mapping"):
+		account_currency = None
+		if d.account_code:
+			account_currency = frappe.db.get_value("Account", d.account_code, "account_currency", cache=True)
+		if not account_currency:
+			account_currency = d.account_currency
+
+		item_account.setdefault(d.code, frappe._dict({
+			"account": d.account_code,
+			"account_currency": account_currency,
+			"is_group": 0
+		}))
+		if d.part_number not in item_account:
+			item_account.setdefault(d.part_number, frappe._dict({
+				"account": d.account_code,
+				"account_currency": account_currency,
+				"is_group": 0
+			}))
+
+	return item_account
+
+def add_wip_account_map(warehouse_account, company=None):
+	wip = warehouse_account["WIP"] = frappe._dict({
+		"wip_warehouse": frappe.db.get_single_value("Manufacturing Settings", "default_wip_warehouse"),
+		"account": "",
+		"is_group": 0,
+	})
+	if wip["wip_warehouse"]:
+		wip["account"] = frappe.db.get_value("Warehouse", wip["wip_warehouse"], "account")
+		wip["account_currency"] = ""
+		if wip["account"]:
+			wip["account_currency"] = frappe.db.get_value("Account", wip["account"], "account_currency", cache=True)
+
+	if not company:
+		return
+
+	wip_operations = frappe.db.get_all("Operation WIP Account", {
+		"parent": company,
+		"parenttype": "Company",
+		"parentfield": "operation_wip_account"
+	}, ["operation", "wip_account"])
+	for d in wip_operations:
+		if d.wip_account:
+			wip[d.operation] = {
+				"account": d.wip_account,
+				"account_currency": frappe.db.get_value("Account", d.wip_account, "account_currency", cache=True)
+			}
 
 
 def get_warehouse_account(warehouse, warehouse_account=None):

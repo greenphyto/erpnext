@@ -5,9 +5,10 @@ from frappe.utils import cint, cstr, flt, getdate, get_link_to_form
 import erpnext
 from erpnext.stock.doctype.stock_entry.stock_entry import StockEntry
 from erpnext.stock.doctype.batch.batch import get_batch_qty
+from erpnext.gp_erp.controllers.stock.stock_controller import StockControllerGP
 
 
-class StockEntryGP(StockEntry):
+class StockEntryGP(StockEntry, StockControllerGP):
     def validate(self):
         super(StockEntryGP, self).validate()
         self.valdiate_from_supplier()
