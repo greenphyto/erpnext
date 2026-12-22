@@ -1493,7 +1493,12 @@ def detection_incoming_rate_not_logic(doc, method=""):
 					continue
 
 				warehouse = frappe.get_value("Company", doc.company, "default_warehouse")
-				cur_rate = get_valuation_rate(d.item_code, warehouse, "Material Request", d.name)
+				# an item without a rate must not stop the check of the other items
+				cur_rate = flt(
+					get_valuation_rate(
+						d.item_code, warehouse, "Material Request", d.name, raise_error_if_no_rate=False
+					)
+				)
 				incoming_rate = flt(d.get("amount")) / flt(d.get("stock_qty"))
 				if cur_rate == 0:
 					continue

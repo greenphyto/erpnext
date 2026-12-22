@@ -33,6 +33,59 @@ class TestFomsIntegrationUOMMapping(unittest.TestCase):
 		self.assertRaises(Exception, self.get_uom, "UNKNOWN_UOM_XYZ_99")
 
 
+class TestFomsLogConflict(unittest.TestCase):
+	METHOD = "erpnext.foms.doctype.foms_data_mapping.foms_data_mapping.update_data_result"
+
+	def setUp(self):
+		self.old_job = getattr(frappe.local, "job", None)
+
+	def tearDown(self):
+		frappe.local.job = self.old_job
+
+	def run_with_conflict(self, method, error):
+		from erpnext.foms.doctype.foms_data_mapping import foms_data_mapping as mapping
+
+		frappe.local.job = frappe._dict(method=method) if method else None
+		with patch.object(mapping, "_update_data_result", side_effect=error):
+			mapping.update_data_result("Raw Material", "TEST", "TEST")
+
+	def test_log_job_is_retried(self):
+		for error in (frappe.QueryDeadlockError, frappe.TimestampMismatchError):
+			self.assertRaises(frappe.RetryBackgroundJobError, self.run_with_conflict, self.METHOD, error)
+
+	def test_other_jobs_and_requests_are_not_retried(self):
+		for method in (None, "erpnext.controllers.erp_api.run_pending_harvesting_transfer"):
+			self.assertRaises(frappe.QueryDeadlockError, self.run_with_conflict, method, frappe.QueryDeadlockError)
+
+
+class TestMaterialRequestRateCheck(unittest.TestCase):
+	def test_item_without_rate_does_not_stop_the_check(self):
+		from erpnext.controllers import erp
+
+		rows = [frappe._dict(item_code=c, item_name=c, amount=100, stock_qty=1, name=c) for c in ("NO-RATE", "HIGH")]
+		doc = MagicMock()
+		doc.get.side_effect = {"items": rows, "workflow_state": "Pending"}.get
+		doc.get_doc_before_save.return_value = frappe._dict(workflow_state="Draft")
+
+		def rate(item_code, *args, **kwargs):
+			if item_code == "NO-RATE":
+				if kwargs.get("raise_error_if_no_rate", True):
+					frappe.throw("Valuation Rate is required")
+				return None
+			return 10
+
+		with (
+			patch.object(erp, "get_valuation_rate", side_effect=rate),
+			patch.object(erp.frappe, "get_value", return_value=1),
+			patch.object(erp.frappe, "get_doc") as notification,
+			patch.object(erp.frappe, "log_error") as log_error,
+		):
+			erp.detection_incoming_rate_not_logic(doc)
+		log_error.assert_not_called()
+		notification.return_value.send.assert_called_once_with(doc)
+		self.assertEqual([d["item_code"] for d in doc.issues], ["HIGH"])
+
+
 class TestFomsIsAllowedCompany(unittest.TestCase):
 	def test_function_exists(self):
 		try:

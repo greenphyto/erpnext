@@ -63,6 +63,17 @@ def make_in_progress(log_name, inprogress=True, commit=False):
 	return True
 
 def update_data_result(data_type, data_name, result_name, result_doctype="", name_id=None):
+	try:
+		_update_data_result(data_type, data_name, result_name, result_doctype, name_id)
+	except (frappe.QueryDeadlockError, frappe.TimestampMismatchError):
+		# create_foms_data can write the same log at the same moment in another worker.
+		# Retry only when this function is the job itself: a retry rolls back the whole job.
+		job = getattr(frappe.local, "job", None)
+		if job and str(job.get("method")).endswith("foms_data_mapping.update_data_result"):
+			raise frappe.RetryBackgroundJobError
+		raise
+
+def _update_data_result(data_type, data_name, result_name, result_doctype="", name_id=None):
 	if not name_id:
 		name_id = frappe.db.exists("FOMS Data Mapping", {
 			"data_type":data_type,
