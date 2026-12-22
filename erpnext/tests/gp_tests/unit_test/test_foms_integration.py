@@ -122,5 +122,26 @@ class TestFomsWarehouseSync(unittest.TestCase):
 		self.assertEqual(self.sent, [])
 
 
+class TestFomsEnabled(unittest.TestCase):
+	"""The optional `dont_sync_foms_site` blocks one FOMS site, and nothing when it is missing."""
+
+	def is_enabled(self, forbidden_site, enable=1):
+		from erpnext.gp_erp.doctype.foms_integration_settings import foms_integration_settings as module
+
+		settings = {"enable": enable, "foms_url": "https://foms-candidate-api.greenphyto.com"}
+		with (
+			patch.object(frappe.db, "get_single_value", lambda doctype, field: settings[field]),
+			patch.dict(frappe.local.conf, {"dont_sync_foms_site": forbidden_site}),
+		):
+			return module.is_enable_integration()
+
+	def test_forbidden_site(self):
+		self.assertTrue(self.is_enabled(None))
+		self.assertTrue(self.is_enabled(""))
+		self.assertTrue(self.is_enabled("foms-api.greenphyto.com"))
+		self.assertFalse(self.is_enabled("foms-candidate-api.greenphyto.com"))
+		self.assertFalse(self.is_enabled(None, enable=0))
+
+
 if __name__ == "__main__":
 	unittest.main()

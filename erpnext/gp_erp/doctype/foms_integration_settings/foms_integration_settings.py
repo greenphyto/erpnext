@@ -138,7 +138,11 @@ def is_enable_integration():
 	api_site = frappe.db.get_single_value('FOMS Integration Settings', "foms_url") or ""
 	forbidden_site = frappe.local.conf.dont_sync_foms_site or ""
 
-	return enable and not forbidden_site in api_site
+	# an empty string is part of every URL, so only compare when the setting is filled
+	if forbidden_site and forbidden_site in api_site:
+		return False
+
+	return bool(enable)
 
 
 def get_farm_id():
