@@ -3,9 +3,10 @@ from frappe import _
 from frappe.utils import cint, flt, getdate
 
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
+from erpnext.gp_erp.controllers.stock.stock_controller import StockControllerGP
 
 
-class SalesInvoiceGP(SalesInvoice):
+class SalesInvoiceGP(SalesInvoice, StockControllerGP):
     def onload(self):
         parent_onload = getattr(super(SalesInvoiceGP, self), "onload", None)
         if callable(parent_onload):

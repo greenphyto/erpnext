@@ -2,6 +2,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from erpnext.accounts.utils import get_account_currency
+from erpnext.stock import get_item_account, get_warehouse_account_map
 from erpnext.stock.doctype.purchase_receipt.purchase_receipt import PurchaseReceipt
 
 
@@ -17,6 +19,35 @@ class PurchaseReceiptGP(PurchaseReceipt):
     def on_submit(self):
         super().on_submit()
         self.update_bom_rate()
+
+    def add_gl_entry(self, gl_entries, account, cost_center, debit, credit, remarks, against_account,
+        debit_in_account_currency=None, credit_in_account_currency=None, account_currency=None,
+        project=None, voucher_detail_no=None, item=None, posting_date=None):
+        # GP: swap warehouse stock account for the item's Part Number Settings account (v14 get_item_account)
+        if item and item.get("item_code") and not item.get("is_fixed_asset"):
+            new_account = self.get_part_number_stock_account(account, item)
+            if new_account != account:
+                account = new_account
+                account_currency = get_account_currency(account)
+            against_account = self.get_part_number_stock_account(against_account, item)
+
+        return super().add_gl_entry(gl_entries, account, cost_center, debit, credit, remarks, against_account,
+            debit_in_account_currency=debit_in_account_currency,
+            credit_in_account_currency=credit_in_account_currency,
+            account_currency=account_currency, project=project,
+            voucher_detail_no=voucher_detail_no, item=item, posting_date=posting_date)
+
+    def get_part_number_stock_account(self, account, item):
+        if not account:
+            return account
+
+        warehouse_account = get_warehouse_account_map(self.company)
+        for warehouse in (item.get("warehouse"), item.get("from_warehouse"),
+            item.get("rejected_warehouse"), self.get("supplier_warehouse")):
+            if warehouse and warehouse_account.get(warehouse, {}).get("account") == account:
+                return get_item_account(warehouse_account, warehouse, item.item_code) or account
+
+        return account
 
     def link_internal_company(self):
         if not self.is_internal_supplier:
