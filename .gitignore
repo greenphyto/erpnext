@@ -19,3 +19,4 @@ node_modules/
 .backportrc.json
 AGENTS.md
 erpnext/ignore/
+test_script.py
