@@ -12,8 +12,16 @@ frappe.listview_settings['Request'] = {
         listview.page.add_button(__("Bulk Upload"), function() {
             open_bulk_upload_dialog(listview);
         }, { btn_class: "btn-primary" });
+
+        listview.page.add_button(__("Download Template"), function() {
+            download_bulk_upload_template();
+        });
     }
 };
+
+function download_bulk_upload_template() {
+    window.open("/api/method/erpnext.gp_erp.doctype.request.request.download_bulk_upload_template");
+}
 
 function open_bulk_upload_dialog(listview) {
     let csv_content = null;
@@ -72,11 +80,17 @@ function open_bulk_upload_dialog(listview) {
             <div style="font-size: 14px; color: #8d99a6;">${__("Drag CSV file here or click to upload")}</div>
             <input type="file" accept=".csv" style="display: none;" id="bulk-upload-csv-input">
         </div>
+        <div style="margin-bottom: 10px; font-size: 12px;"><a href="#" class="bulk-download-template">${__("Download CSV Template")}</a></div>
         <div id="bulk-upload-warnings" style="display: none; margin-top: 10px;"></div>
     `);
 
     const $upload_area = $upload_section.find('.bulk-upload-area');
     const $file_input = $upload_section.find('#bulk-upload-csv-input');
+
+    $upload_section.find('.bulk-download-template').on('click', function(e) {
+        e.preventDefault();
+        download_bulk_upload_template();
+    });
 
     // Click to upload
     $upload_area.on('click', function() {

@@ -113,7 +113,14 @@
   "work_order_id",
   "lot_id",
   "rack_no",
-  "customer_order_no"
+  "customer_order_no",
+  "repeat_harvest_trace_section",
+  "repeat_harvest_group_id",
+  "parent_product_id",
+  "column_break_rh_se",
+  "harvest_sequence",
+  "harvest_date",
+  "fom_lot_id"
  ],
  "fields": [
   {
@@ -818,6 +825,43 @@
    "read_only": 1
   },
   {
+   "collapsible": 1,
+   "fieldname": "repeat_harvest_trace_section",
+   "fieldtype": "Section Break",
+   "label": "Repeat Harvest Trace Info"
+  },
+  {
+   "description": "Reference ID from Repeat Harvest Group in FOMS",
+   "fieldname": "repeat_harvest_group_id",
+   "fieldtype": "Int",
+   "label": "Repeat Harvest Group ID"
+  },
+  {
+   "description": "FOMS Product ID of the parent product",
+   "fieldname": "parent_product_id",
+   "fieldtype": "Int",
+   "label": "Parent Product ID"
+  },
+  {
+   "fieldname": "column_break_rh_se",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "harvest_sequence",
+   "fieldtype": "Int",
+   "label": "Harvest Sequence"
+  },
+  {
+   "fieldname": "harvest_date",
+   "fieldtype": "Date",
+   "label": "Harvest Date"
+  },
+  {
+   "fieldname": "fom_lot_id",
+   "fieldtype": "Data",
+   "label": "Lot ID (FOMS)"
+  },
+  {
    "depends_on": "eval:doc.stock_entry_type == \"Material Transfer for Manufacture\"",
    "description": "This section cost will not creating the accounting ledger entry, it is just for temporary WIP Additional Costs Information",
    "fieldname": "additional_cost_temporary_section",
@@ -912,7 +956,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-07-29 08:46:06.575197",
+ "modified": "2026-12-23 07:47:25.206768",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry",

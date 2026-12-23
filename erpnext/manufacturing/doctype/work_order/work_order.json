@@ -90,6 +90,14 @@
   "foms_lot_id",
   "sales_order_no",
   "request_no",
+  "repeat_harvest_trace_section",
+  "is_repeat_harvest",
+  "repeat_harvest_group_id",
+  "parent_product_id",
+  "parent_product_item",
+  "column_break_rh_trace",
+  "harvest_sequence",
+  "harvest_date",
   "serial_no",
   "use_rate_from_bom",
   "current_operation",
@@ -676,6 +684,57 @@
    "label": "Request No"
   },
   {
+   "collapsible": 1,
+   "depends_on": "eval:doc.is_repeat_harvest || doc.repeat_harvest_group_id",
+   "fieldname": "repeat_harvest_trace_section",
+   "fieldtype": "Section Break",
+   "label": "Repeat Harvest Trace Info"
+  },
+  {
+   "default": "0",
+   "description": "Set when a child product is provided for this Work Order",
+   "fieldname": "is_repeat_harvest",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Is Repeat Harvest",
+   "read_only": 1
+  },
+  {
+   "depends_on": "doc.repeat_harvest_group_id",
+   "description": "Reference ID from Repeat Harvest Group in FOMS",
+   "fieldname": "repeat_harvest_group_id",
+   "fieldtype": "Int",
+   "label": "Repeat Harvest Group ID"
+  },
+  {
+   "description": "FOMS Product ID of the parent product",
+   "fieldname": "parent_product_id",
+   "fieldtype": "Int",
+   "label": "Parent Product ID"
+  },
+  {
+   "description": "Parent product Item matching Parent Product ID",
+   "fieldname": "parent_product_item",
+   "fieldtype": "Link",
+   "label": "Parent Product Item",
+   "options": "Item",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_rh_trace",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "harvest_sequence",
+   "fieldtype": "Int",
+   "label": "Harvest Sequence"
+  },
+  {
+   "fieldname": "harvest_date",
+   "fieldtype": "Date",
+   "label": "Harvest Date"
+  },
+  {
    "fieldname": "packet_size",
    "fieldtype": "Link",
    "label": "Packet Size",
@@ -732,7 +791,7 @@
  "image_field": "image",
  "is_submittable": 1,
  "links": [],
- "modified": "2026-07-29 08:46:06.575197",
+ "modified": "2026-12-23 07:47:25.206768",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Work Order",

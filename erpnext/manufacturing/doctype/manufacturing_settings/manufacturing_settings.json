@@ -26,6 +26,7 @@
   "overproduction_percentage_for_work_order",
   "job_card_section",
   "add_corrective_operation_cost_in_finished_good_valuation",
+  "disable_enqueue_on_job_card",
   "enforce_time_logs",
   "column_break_24",
   "job_card_excess_transfer",
@@ -196,6 +197,12 @@
    "label": "Add Corrective Operation Cost in Finished Good Valuation"
   },
   {
+   "default": "0",
+   "fieldname": "disable_enqueue_on_job_card",
+   "fieldtype": "Check",
+   "label": "Disable enqueue on job card"
+  },
+  {
    "fieldname": "job_card_section",
    "fieldtype": "Tab Break",
    "label": "Job Card and Capacity Planning"
@@ -313,7 +320,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-07-29 08:46:06.575197",
+ "modified": "2026-12-23 07:47:25.206768",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Manufacturing Settings",

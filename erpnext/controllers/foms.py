@@ -3,7 +3,7 @@ from erpnext.gp_erp.doctype.foms_integration_settings.foms_integration_settings 
 from frappe.core.doctype.sync_log.sync_log import get_pending_log
 from frappe.utils import cint, flt, cstr, get_time, getdate,add_days, get_datetime, now, get_link_to_form
 from erpnext.accounts.party import get_party_details
-from erpnext.foms.doctype.foms_data_mapping.foms_data_mapping import create_foms_data
+from erpnext.foms.doctype.foms_data_mapping.foms_data_mapping import create_foms_data, make_in_progress, update_data_result, enqueue_foms_job, should_run_now
 from erpnext.manufacturing.doctype.work_order.work_order import make_work_order
 from frappe import _
 from frappe.core.doctype.sync_log.sync_log import update_success, create_log, delete_log
@@ -1969,7 +1969,8 @@ def get_work_order(show_progress=False, work_order=""):
 		manual_save_log=1
 	).run()
 
-def create_work_order(log, item_code, bom_no, qty=1, gross_weight=1, submit=False, return_doc=False, args={}, company=""):
+def create_work_order(log, item_code, bom_no, qty=1, gross_weight=1, submit=False, return_doc=False, args={}, company="",
+					  repeatHarvestGroupID=None, parentProductID=None, harvestSequence=None, harvestDate=None):
 	doc = make_work_order(bom_no, item_code, qty, gross_weight, args=args)
 	validate_operation(doc)
 	doc.foms_work_order = log.workOrderNo
@@ -1988,6 +1989,19 @@ def create_work_order(log, item_code, bom_no, qty=1, gross_weight=1, submit=Fals
 	doc.sales_order_no = ", ".join(sales_order_no or [])
 	doc.request_no = ", ".join(request_no or [])
 	doc.use_multi_level_bom = 0 #if use multi level bom it will use exploed items as raw material, but if not it will use bom items
+	# Repeat harvest trace fields, kept as reference information.
+	# A Work Order is flagged as repeat harvest when a parent product is provided.
+	if parentProductID:
+		doc.is_repeat_harvest = 1
+		doc.parent_product_id = parentProductID
+		doc.parent_product_item = frappe.get_value("Item", {"foms_product_id": parentProductID})
+	if repeatHarvestGroupID:
+		doc.repeat_harvest_group_id = repeatHarvestGroupID
+	if harvestSequence is not None:
+		doc.harvest_sequence = harvestSequence
+	if harvestDate:
+		doc.harvest_date = harvestDate
+
 	doc.insert()
 
 	if submit:
@@ -2898,12 +2912,157 @@ def submit_salad_finished_goods(data):
 		data = json.loads(data)
 
 	data = frappe._dict(data)
+	salad_lot_id = data.get("lot_id")
+
+	if not salad_lot_id:
+		frappe.throw(_("Missing lot_id"), frappe.ValidationError)
+
+	data_name = f"Mix Product {salad_lot_id}"
+
+	# only a single repack is allowed per lot_id
+	existing_se = get_existing_mix_stock_entry(salad_lot_id)
+	if existing_se:
+		# make sure the log is marked complete (Mapped) to the produced repack
+		if frappe.db.exists("FOMS Data Mapping", {"data_type": "Stock Entry", "data_name": data_name}):
+			update_data_result(
+				data_type="Stock Entry",
+				data_name=data_name,
+				result_name=existing_se,
+				result_doctype="Stock Entry",
+			)
+			frappe.db.commit()
+		return {
+			"result": True,
+			"message": "Already complete",
+			"stock_entry": existing_se,
+		}
+
+	# if there is already a pending (not yet executed) job for this lot, report it
+	existing_log = frappe.db.get_value(
+		"FOMS Data Mapping",
+		{"data_type": "Stock Entry", "data_name": data_name},
+		["name", "status"],
+		as_dict=True,
+	)
+	if existing_log and existing_log.status == "In Progress":
+		return {
+			"result": True,
+			"message": "In Progress",
+		}
+
+	# register the pending job
+	log = create_foms_data(
+		data_type="Stock Entry",
+		data_name=data_name,
+		raw=data,
+		reopen=1,
+		endpoint="submit_salad_finished_goods",
+	)
+	frappe.db.commit()
+
+	# if the child batches are already available, process it asynchronously
+	# right away; otherwise leave it pending (Unknown) for run_pending_mix_product
+	# to execute once the children are ready.
+	children = data.get("children") or []
+	if isinstance(children, str):
+		children = json.loads(children or "[]")
+
+	if mix_children_ready(children):
+		# run synchronously when the caller asks (now=1) or Manufacturing
+		# Settings disables enqueueing; otherwise hand off to a worker.
+		if should_run_now(data.get("now")):
+			_submit_salad_finished_goods_now(data=data)
+			return {
+				"result": True,
+				"message": "Completed",
+			}
+
+		enqueue_foms_job(
+			method="erpnext.controllers.foms._submit_salad_finished_goods_now",
+			log_name=log.name,
+			handler_kwargs={"data": data},
+		)
+		return {
+			"result": True,
+			"message": "Queued",
+		}
+
+	return {
+		"result": True,
+		"message": "Scheduled",
+	}
+
+def get_existing_mix_stock_entry(salad_lot_id):
+	"""Return the submitted Repack Stock Entry already produced for this lot, if any."""
+	return frappe.db.get_value(
+		"Stock Entry",
+		{"fom_lot_id": salad_lot_id, "purpose": "Repack", "docstatus": 1},
+		"name",
+	)
+
+def mix_children_ready(children):
+	"""Check every child material already has an existing batch with available stock.
+
+	Child batches are produced by other work orders, so the mix can only run once
+	all of them are complete (batch exists AND has stock qty)."""
+	for child in children or []:
+		child = frappe._dict(child)
+		batch_no = child.get("batch_no")
+		lot_id = child.get("lot_id")
+
+		if not batch_no and lot_id:
+			batch_no = get_batch_from_lot_id(lot_id)
+
+		if not batch_no or not frappe.db.exists("Batch", batch_no):
+			return False
+
+		warehouse = child.get("warehouse")
+		available = get_batch_qty(batch_no=batch_no, warehouse=warehouse)
+		if warehouse:
+			total = flt(available)
+		else:
+			# no warehouse: get_batch_qty returns a list of {warehouse, qty}
+			total = sum(flt(row.get("qty")) for row in (available or []))
+		if total <= 0:
+			return False
+
+	return True
+
+def _submit_salad_finished_goods_now(data):
+	if isinstance(data, str):
+		data = json.loads(data)
+
+	data = frappe._dict(data)
 	salad_item_code = data.get("salad_item_code")
 	salad_lot_id = data.get("lot_id")
 	qty = flt(data.get("qty"))
 	expiry_date = data.get("expiry_date")
 	warehouse = data.get("warehouse")
 	children = data.get("children") or []
+	if isinstance(children, str):
+		children = json.loads(children or "[]")
+	request_no = data.get("requestNo") or []
+	if isinstance(request_no, str):
+		request_no = json.loads(request_no or "[]")
+
+	# guard against double submit for the same lot
+	existing_se = get_existing_mix_stock_entry(salad_lot_id)
+	if existing_se:
+		return {
+			"result": True,
+			"message": "Already complete",
+			"stock_entry": existing_se,
+		}
+
+	data_name = f"Mix Product {salad_lot_id}"
+	log = create_foms_data(
+		data_type="Stock Entry",
+		data_name=data_name,
+		raw=data,
+		reopen=1,
+		endpoint="submit_salad_finished_goods",
+	)
+	make_in_progress(log.name)
 
 	if not salad_item_code:
 		frappe.throw(_("Missing salad_item_code"), frappe.ValidationError)
@@ -2923,122 +3082,116 @@ def submit_salad_finished_goods(data):
 	if not cint(item_data.has_batch_no):
 		frappe.db.set_value("Item", salad_item_code, "has_batch_no", 1)
 
-	fg_warehouse = warehouse or frappe.db.get_single_value("Manufacturing Settings", "default_fg_warehouse")
 
-	se = frappe.new_doc("Stock Entry")
-	se.stock_entry_type_view = "Repack"
-	se.naming_series = frappe.get_value("Stock Entry Type", "Repack", "series") or "STE-RPK-.YYYY.-"
-	se.purpose = "Repack"
-	se.bom_no = item_data.default_bom
-	se.from_bom = 1
-	se.fg_completed_qty = qty
-	se.to_warehouse = fg_warehouse
-	se.fom_lot__id = salad_lot_id
 
-	packaging = frappe.db.get_value(
-		"Packaging List Available",
-		{"parent": salad_item_code, "parentfield": "packaging", "default": 1},
-		["packaging", "package_item"],
-		as_dict=True,
-	)
-	pack_item = (packaging and packaging.package_item) or frappe.db.get_single_value(
-		"Manufacturing Settings", "default_packaging"
-	)
-	packaging_uom = item_data.default_packaging
-	packaging_size = frappe.db.get_value(
-		"UOM Conversion Detail",
-		{"parent": salad_item_code, "uom": packaging_uom},
-		"conversion_factor",
-	)
-	if pack_item and packaging_uom and flt(packaging_size):
-		pack_qty = flt(qty) * 1000 / flt(packaging_size)
-		pack_batch = get_available_batch(pack_item, pack_qty)
-		if pack_batch:
-			pack_row = se.append("items")
-			pack_row.item_code = pack_item
-			pack_row.qty = pack_qty
-			pack_row.uom = frappe.get_value("Item", pack_item, "stock_uom")
-			pack_row.s_warehouse = pack_batch[0].get("warehouse")
-			pack_row.batch_no = pack_batch[0].get("batch_id")
+	try:
+		fg_warehouse = warehouse or frappe.db.get_single_value("Manufacturing Settings", "default_fg_warehouse")
 
-	for child in children:
-		child = frappe._dict(child)
-		batch_no = child.get("batch_no")
-		lot_id = child.get("lot_id")
+		se = frappe.new_doc("Stock Entry")
+		se.stock_entry_type_view = "Repack"
+		se.naming_series = frappe.get_value("Stock Entry Type", "Repack", "series") or "STE-RPK-.YYYY.-"
+		se.purpose = "Repack"
+		se.bom_no = item_data.default_bom
+		se.from_bom = 1
+		se.fg_completed_qty = qty
+		se.to_warehouse = fg_warehouse
+		se.fom_lot_id = salad_lot_id
+		se.request_no = ",".join(str(r) for r in request_no) if request_no else None
 
-		if not batch_no and lot_id:
-			batch_no = get_batch_from_lot_id(lot_id)
+		packaging = frappe.db.get_value(
+			"Packaging List Available",
+			{"parent": salad_item_code, "parentfield": "packaging", "default": 1},
+			["packaging", "package_item"],
+			as_dict=True,
+		)
+		pack_item = (packaging and packaging.package_item) or frappe.db.get_single_value(
+			"Manufacturing Settings", "default_packaging"
+		)
+		packaging_uom = item_data.default_packaging
+		packaging_size = frappe.db.get_value(
+			"UOM Conversion Detail",
+			{"parent": salad_item_code, "uom": packaging_uom},
+			"conversion_factor",
+		)
+		if pack_item and packaging_uom and flt(packaging_size):
+			pack_qty = round(flt(qty) / flt(packaging_size))
+			pack_batch = get_available_batch(pack_item, pack_qty)
+			if pack_batch:
+				pack_row = se.append("items")
+				pack_row.item_code = pack_item
+				pack_row.qty = pack_qty
+				pack_row.uom = frappe.get_value("Item", pack_item, "stock_uom")
+				pack_row.s_warehouse = pack_batch[0].get("warehouse")
+				pack_row.batch_no = pack_batch[0].get("batch_id")
+				pack_row.use_serial_batch_fields = 1
+
+		for child in children:
+			child = frappe._dict(child)
+			batch_no = child.get("batch_no")
+			lot_id = child.get("lot_id")
+
+			if not batch_no and lot_id:
+				batch_no = get_batch_from_lot_id(lot_id)
+				if not batch_no:
+					frappe.throw(_(f"No finished goods batch found for lot_id {lot_id}"), frappe.ValidationError)
+
 			if not batch_no:
-				frappe.throw(_(f"No finished goods batch found for lot_id {lot_id}"), frappe.ValidationError)
+				frappe.throw(_(f"Missing batch_no or lot_id for child item {child.get('item_code')}"), frappe.ValidationError)
 
-		if not batch_no:
-			frappe.throw(_(f"Missing batch_no or lot_id for child item {child.get('item_code')}"), frappe.ValidationError)
+			if not frappe.db.exists("Batch", batch_no):
+				frappe.throw(_(f"Batch {batch_no} does not exist"), frappe.DoesNotExistError)
 
-		if not frappe.db.exists("Batch", batch_no):
-			frappe.throw(_(f"Batch {batch_no} does not exist"), frappe.DoesNotExistError)
+			child_warehouse = child.get("warehouse") or fg_warehouse
+			row = se.append("items")
+			row.item_code = child.item_code
+			row.qty = flt(child.qty)
+			row.uom = get_uom(child.get("uom") or "kg")
+			row.s_warehouse = child_warehouse
+			row.batch_no = batch_no
+			row.use_serial_batch_fields = 1
 
-		child_warehouse = child.get("warehouse") or fg_warehouse
-		row = se.append("items")
-		row.item_code = child.item_code
-		row.qty = flt(child.qty)
-		row.uom = get_uom(child.get("uom") or "kg")
-		row.s_warehouse = child_warehouse
-		row.batch_no = batch_no
+		finished_row = se.append("items")
+		finished_row.item_code = salad_item_code
+		finished_row.qty = qty
+		finished_row.uom = frappe.get_value("Item", salad_item_code, "stock_uom") or "Kg"
+		finished_row.t_warehouse = fg_warehouse
+		finished_row.is_finished_item = 1
 
-	pack_item = frappe.get_value("Item", salad_item_code, "default_packaging")
-	if not pack_item:
-		pack_item = frappe.db.get_single_value("Manufacturing Settings", "default_packaging")
-	if pack_item:
-		pack_qty = flt(data.get("pack_qty") or qty)
-		pack_batch = get_available_batch(pack_item, pack_qty, skip_wip_warehouse=True)
-		pack_row = se.append("items")
-		pack_row.item_code = pack_item
-		pack_row.qty = pack_qty
-		pack_row.uom = frappe.get_value("Item", pack_item, "stock_uom") or "Unit"
-		pack_row.s_warehouse = pack_batch[0].get("warehouse") if pack_batch else fg_warehouse
-		if pack_batch:
-			pack_row.batch_no = pack_batch[0].get("batch_id")
+		if not cint(frappe.get_value("Item", salad_item_code, "create_new_batch")):
+			frappe.db.set_value("Item", salad_item_code, "create_new_batch", 1)
 
-	finished_row = se.append("items")
-	finished_row.item_code = salad_item_code
-	finished_row.qty = qty
-	finished_row.uom = frappe.get_value("Item", salad_item_code, "stock_uom") or "Kg"
-	finished_row.t_warehouse = fg_warehouse
-	finished_row.is_finished_item = 1
+		batch_doc = frappe.new_doc("Batch")
+		batch_doc.item = salad_item_code
+		batch_doc.qty_to_produce = qty
+		batch_doc.reference_doctype = "Stock Entry"
+		batch_doc.expiry_date = expiry_date
+		batch_doc.foms_lot_id = salad_lot_id
+		# all repack batches add "R" at the end of batch no, same as make_batches()
+		batch_doc.flags.add_last_symbol = "R"
+		batch_doc.flags.ignore_permissions = 1
+		batch_doc.insert()
+		finished_row.batch_no = batch_doc.name
+		finished_row.use_serial_batch_fields = 1
 
-	if not cint(frappe.get_value("Item", salad_item_code, "create_new_batch")):
-		frappe.db.set_value("Item", salad_item_code, "create_new_batch", 1)
+		se.flags.ignore_permissions = 1
+		se.save()
+		se.submit()
+	except Exception:
+		# do not commit/rollback here; the outer job owner (run_foms_job) rolls
+		# back and marks the log Failed. Just surface the error.
+		frappe.log_error(
+			message=f"{data_name}\n{json.dumps(data, default=str)}\n\n{frappe.get_traceback()}",
+			title="Failed submit_salad_finished_goods",
+		)
+		raise
 
-	batch_doc = frappe.new_doc("Batch")
-	batch_doc.item = salad_item_code
-	batch_doc.qty_to_produce = qty
-	batch_doc.reference_doctype = "Stock Entry"
-	batch_doc.expiry_date = expiry_date
-	batch_doc.foms_lot_id = salad_lot_id
-	batch_doc.flags.ignore_permissions = 1
-	batch_doc.insert()
-	finished_row.batch_no = batch_doc.name
-
-	se.flags.ignore_permissions = 1
-	se.save()
-	se.submit()
-
-	map_doc = create_foms_data(
-		"Stock Entry",
-		se.name,
-		data,
-		endpoint="submit_salad_finished_goods",
+	update_data_result(
+		data_type="Stock Entry",
+		data_name=data_name,
+		result_name=se.name,
+		result_doctype="Stock Entry",
+		name_id=log.name,
 	)
-	map_doc.doc_type = "Stock Entry"
-	map_doc.doc_name = se.name
-	map_doc.save()
-
-	for item in se.items:
-		if not item.is_finished_item and item.batch_no:
-			if frappe.db.exists("Batch", item.batch_no):
-				frappe.db.set_value("Batch", item.batch_no, "is_salad_batch", 1)
-
-	frappe.db.commit()
 
 	return {"stock_entry": se.name, "batch": finished_row.batch_no}
 

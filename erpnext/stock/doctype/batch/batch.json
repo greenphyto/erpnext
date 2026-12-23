@@ -29,6 +29,8 @@
   "column_break_9",
   "reference_doctype",
   "reference_name",
+  "batch_distribution_section",
+  "batch_distribution",
   "section_break_7",
   "description",
   "manufacturing_section",
@@ -132,6 +134,17 @@
    "label": "Source Document Name",
    "options": "reference_doctype",
    "read_only": 1
+  },
+  {
+   "fieldname": "batch_distribution_section",
+   "fieldtype": "Section Break",
+   "label": "Batch distribution"
+  },
+  {
+   "fieldname": "batch_distribution",
+   "fieldtype": "Table",
+   "label": "Batch Distribution",
+   "options": "Batch Distribution Mapping"
   },
   {
    "fieldname": "section_break_7",
@@ -269,7 +282,7 @@
  "image_field": "image",
  "links": [],
  "max_attachments": 5,
- "modified": "2026-07-29 08:46:08.575197",
+ "modified": "2026-12-23 07:47:25.206768",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Batch",

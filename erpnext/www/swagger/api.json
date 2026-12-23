@@ -18,9 +18,24 @@
       "url": "/api/method/"
     }
   ],
+  "tags": [
+    {
+      "name": "POST",
+      "description": "Create, update and action endpoints (write data)"
+    },
+    {
+      "name": "GET",
+      "description": "Read-only endpoints (query parameters)"
+    },
+    {
+      "name": "DELETE",
+      "description": "Delete endpoints"
+    }
+  ],
   "paths": {
     "/login": {
       "post": {
+        "tags": ["POST"],
         "summary": "Login User",
         "description": "Login to user",
         "security": [
@@ -65,6 +80,7 @@
     },
     "/erpnext.controllers.erp_api.ping_data": {
       "post": {
+        "tags": ["POST"],
         "summary": "To test push data dummy",
         "description": "-",
         "operationId": "test push data",
@@ -102,6 +118,7 @@
     },
     "/erpnext.controllers.erp_api.create_bom": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create new Bill of Material (BOM) from recipe FOMS",
         "description": "-",
         "operationId": "create new BOM",
@@ -177,37 +194,114 @@
     },
     "/erpnext.controllers.erp_api.create_work_order": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create new Work Order in ERP",
-        "description": "-",
+        "description": "Create a new Work Order in ERP. Supports optional repeat harvest reference/trace fields.",
         "operationId": "create new Work Order",
         "requestBody": {
-          "description": "Create new Work Order in ERP",
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": ["fomsWorkOrderID", "fomsLotID", "productID", "salesOrderNo", "qty", "gross_weight", "uom"],
                 "properties": {
-                  "data": {
-                    "type": "object"
+                  "fomsWorkOrderID": {
+                    "type": "string",
+                    "description": "FOMS Work Order ID"
+                  },
+                  "fomsLotID": {
+                    "type": "string",
+                    "description": "FOMS Lot ID"
+                  },
+                  "productID": {
+                    "type": "integer",
+                    "description": "FOMS Product ID (maps to Item.foms_product_id)"
+                  },
+                  "salesOrderNo": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "List of Sales Order or Request numbers"
+                  },
+                  "submit": {
+                    "type": "boolean",
+                    "description": "Auto-submit the Work Order after creation (default: false)"
+                  },
+                  "qty": {
+                    "type": "number",
+                    "description": "Quantity to manufacture"
+                  },
+                  "gross_weight": {
+                    "type": "number",
+                    "description": "Gross weight"
+                  },
+                  "uom": {
+                    "type": "string",
+                    "description": "Unit of Measure"
+                  },
+                  "company": {
+                    "type": "string",
+                    "description": "Company name (optional, defaults to default company)"
+                  },
+                  "repeatHarvestGroupID": {
+                    "type": "integer",
+                    "description": "Repeat Harvest Group ID from FOMS. Reference/trace info for a repeat harvest Work Order."
+                  },
+                  "parentProductID": {
+                    "type": "integer",
+                    "description": "Parent Product ID from FOMS. Reference/trace info; the Work Order is still created for productID (the child) using the child's BOM."
+                  },
+                  "harvestSequence": {
+                    "type": "integer",
+                    "description": "Harvest sequence number (1, 2, 3...). Reference/trace info for a repeat harvest Work Order."
+                  },
+                  "harvestDate": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Planned harvest date (YYYY-MM-DD). Reference/trace info for a repeat harvest Work Order."
+                  }
+                }
+              },
+              "examples": {
+                "normal_work_order": {
+                  "summary": "Normal Work Order",
+                  "description": "Create a standard Work Order without repeat harvest reference fields",
+                  "value": {
+                    "fomsWorkOrderID": "FOMS-001",
+                    "fomsLotID": "LOT12",
+                    "productID": 37,
+                    "salesOrderNo": ["SO056/2024"],
+                    "submit": true,
+                    "qty": 2,
+                    "gross_weight": 4,
+                    "uom": "Kg",
+                    "company": "Greenphyto Pte Ltd"
                   }
                 },
-                "example": {
-                  "fomsWorkOrderID": "FOMS-001",
-                  "fomsLotID": "LOT12",
-                  "productID": "37",
-                  "salesOrderNo": [
-                    "SO056/2024"
-                  ],
-                  "submit": true,
-                  "qty": 2,
-                  "gross_weight": 4,
-                  "uom": "Kg",
-                  "company": "Greenphyto Pte Ltd"
+                "repeat_harvest_child": {
+                  "summary": "Repeat Harvest Work Order",
+                  "description": "Create a Work Order for a repeat harvest child product (productID) using the child's BOM. The parent product and other repeat harvest fields are stored as reference/trace info only.",
+                  "value": {
+                    "fomsWorkOrderID": "FOMS-002",
+                    "fomsLotID": "LOT13",
+                    "productID": 42,
+                    "salesOrderNo": ["SO056/2024"],
+                    "submit": true,
+                    "qty": 2,
+                    "gross_weight": 4,
+                    "uom": "Kg",
+                    "company": "Greenphyto Pte Ltd",
+                    "repeatHarvestGroupID": 1,
+                    "parentProductID": 38,
+                    "harvestSequence": 2,
+                    "harvestDate": "2026-08-15"
+                  }
                 }
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -215,24 +309,48 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "example": {
+                  "type": "object",
+                  "properties": {
                     "message": {
-                      "ERPWorkOrderID": "workOrderName",
-                      "ERPBOMId": "bomId"
+                      "type": "object",
+                      "properties": {
+                        "ERPWorkOrderID": {
+                          "type": "string",
+                          "description": "Created Work Order name"
+                        },
+                        "ERPBOMId": {
+                          "type": "string",
+                          "description": "BOM used"
+                        }
+                      }
                     }
+                  }
+                },
+                "example": {
+                  "message": {
+                    "ERPWorkOrderID": "MFG-WO-2026-00001",
+                    "ERPBOMId": "BOM-PR-AV-KL-0001"
                   }
                 }
               }
             }
           },
           "404": {
-            "description": "Invalid input"
+            "description": "Item or BOM not found",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Missing Item with Product ID 37"
+                }
+              }
+            }
           }
         }
       }
     },
     "/erpnext.controllers.erp_api.update_work_order_operation_status": {
       "post": {
+        "tags": ["POST"],
         "summary": "Update current Work Order status based on FOMS Process",
         "description": "This endpoint is used to update operation process start/end information. So ERPNext can initiate job card, stock entry, start, and end job card logic based on the provided data. Completion of job card logic depends on FOMS's operation process start and end statuses.<br>Set <b>percentage</b> to <b>100</b> to complete the Operation",
         "operationId": "update Work Order status",
@@ -310,6 +428,7 @@
     },
     "/erpnext.controllers.erp_api.submit_work_order_finish_goods": {
       "post": {
+        "tags": ["POST"],
         "summary": "Submit Finish Goods and completing Work Order",
         "description": "This endpoint updates the finished goods quantity from FOMS to ERPNext.<br>Please make sure all operation it has been completed before finish work order",
         "operationId": "submit finish goods",
@@ -358,6 +477,7 @@
     },
     "/erpnext.controllers.erp_api.update_qty_after_finish": {
       "post": {
+        "tags": ["POST"],
         "summary": "Update Finished Goods Qty",
         "description": "Adjust finished goods batch quantity using Stock Reconciliation.",
         "operationId": "update qty after finish",
@@ -421,6 +541,7 @@
     },
     "/erpnext.controllers.erp_api.create_raw_material": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create/update raw material",
         "description": "Create raw material from FOMS to ERP.<br>ID should be <b>unique</b> every item",
         "operationId": "create raw material",
@@ -494,6 +615,7 @@
     },
     "/erpnext.controllers.erp_api.create_raw_material_reserve": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create raw material reserve",
         "description": "This endpoint is to reserve raw material to ERP side, before starting the Work Order",
         "operationId": "work order reserve api",
@@ -577,6 +699,7 @@
     },
     "/erpnext.controllers.erp_api.create_material_request": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create raw material request",
         "description": "This endpoint is to request to buy new items stock ",
         "operationId": "create material request",
@@ -643,6 +766,7 @@
     },
     "/erpnext.controllers.erp_api.create_material_return": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create material return",
         "description": "This endpoint is to return material from related purchase record",
         "operationId": "create material return",
@@ -698,6 +822,7 @@
     },
     "/erpnext.controllers.erp_api.create_product": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create Product (item)",
         "description": "This endpoint is to create item in ERP from FOMS Product",
         "operationId": "create product",
@@ -758,6 +883,7 @@
     },
     "/erpnext.controllers.erp_api.create_delivery_order": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create Delivery Order",
         "description": "This endpoint is to create Delivery Order in ERP",
         "operationId": "create delivery order",
@@ -817,6 +943,7 @@
     },
     "/erpnext.controllers.erp_api.update_delivery_note_signature": {
       "post": {
+        "tags": ["POST"],
         "summary": "Update signature and attachment",
         "description": "Update signature and attahcment to Delivery Note, image and signature is base64 string ",
         "operationId": "update delivery signature",
@@ -876,6 +1003,7 @@
     },
     "/erpnext.controllers.erp_api.remove_expired_stock": {
       "post": {
+        "tags": ["POST"],
         "summary": "Remove Expired Stock",
         "description": "When stock is expired on FOMS, and after real item is removed in the farm, You can call this endpoint to remove stock in ERP.",
         "operationId": "remove expired stock",
@@ -936,6 +1064,7 @@
     },
     "/erpnext.controllers.erp_api.create_stock_issue": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create Stock Issue",
         "description": "This endpoint is to issuing stock material from warehouse",
         "operationId": "create stock issue",
@@ -996,6 +1125,7 @@
     },
     "/erpnext.controllers.erp_api.create_material_consume": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create Material Consume",
         "description": "Material consumed is stock transaction for consume material inside process of Work Order",
         "operationId": "create material consume",
@@ -1058,6 +1188,7 @@
     },
     "/erpnext.controllers.erp_api.create_request_form": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create Request Form",
         "description": "Create request from FOMS's order, internal transaction",
         "operationId": "create request form",
@@ -1122,8 +1253,85 @@
         }
       }
     },
+    "/erpnext.controllers.erp_api.bulk_upload_requests": {
+      "post": {
+        "tags": ["POST"],
+        "summary": "Bulk Upload Request",
+        "description": "Create or merge draft Requests from a forecast CSV in one call. Rows are grouped by Delivery Date + Customer + Department, one Request per group. If a draft Request with the same customer, delivery date (and department, when given) already exists, items are merged into it; an existing item_code gets its qty replaced, not summed. Required CSV columns: Delivery Date, Customer, Vegetable, Predicted Packages, UOM (g), Predicted Kg, Unit Price (SGD). Optional column: Department (falls back to Forecast Settings default). Customer and Vegetable must match custom_name in Forecast Settings. Delivery Date must be today or later. Rows that fail validation are skipped and returned in warnings. Template: /api/method/erpnext.buying.doctype.request.request.download_bulk_upload_template. Requires create permission on Request, and submit permission when auto_submit is 1.",
+        "operationId": "bulk upload requests",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["csv_content"],
+                "properties": {
+                  "csv_content": {
+                    "type": "string",
+                    "description": "Raw CSV text including the header row"
+                  },
+                  "auto_submit": {
+                    "type": "integer",
+                    "enum": [0, 1],
+                    "default": 0,
+                    "description": "1 to submit newly created Requests. Merged drafts are not submitted."
+                  }
+                },
+                "example": {
+                  "csv_content": "Delivery Date,Customer,Department,Vegetable,Predicted Packages,UOM (g),Predicted Kg,Unit Price (SGD)\n2026-12-28,Customer A,Sales - GP,Kai Lan,50,200,10,2.50\n2026-12-28,Customer A,Sales - GP,Komatsuna,30,250,7.5,3.00",
+                  "auto_submit": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "message": {
+                      "created": ["REQ-00001"],
+                      "merged": [
+                        {
+                          "name": "REQ-00002",
+                          "added_items": ["PR-AV-KLL"]
+                        }
+                      ],
+                      "errors": [
+                        {
+                          "group": "2026-12-29 - Customer B",
+                          "error": "Delivery date 2026-12-29 is in the past"
+                        }
+                      ],
+                      "warnings": [
+                        {
+                          "row": 3,
+                          "message": "Vegetable 'Xyz' not found in Forecast Settings (row 3)"
+                        }
+                      ],
+                      "summary": "1 created, 1 merged, 1 errors"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission to create or submit Request"
+          },
+          "404": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
     "/erpnext.controllers.erp_api.create_finish_goods_stock": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create Finish Goods Stock",
         "description": "Submit finish goods stock without use BOM-Work Order process, so it will directly submit new stock to warehouse by stock entry.",
         "operationId": "create finish goods stock",
@@ -1187,6 +1395,7 @@
     },
     "/erpnext.controllers.erp_api.update_request_data": {
       "post": {
+        "tags": ["POST"],
         "summary": "Update Request Data",
         "description": "Update selected Request to new qty or delivery date",
         "operationId": "Update request data",
@@ -1243,6 +1452,7 @@
     },
     "/erpnext.controllers.erp_api.create_update_packaging": {
       "post": {
+        "tags": ["POST"],
         "summary": "Create/Update master Packaging data",
         "description": "Update/create packaging referring to this endpoint /userportal/CustomerOrder/GetPackageList",
         "operationId": "create packaging data",
@@ -1295,53 +1505,9 @@
         }
       }
     },
-    "/erpnext.controllers.erp_api.delete_item": {
-      "delete": {
-        "summary": "Delete item on erp",
-        "description": "Delete item on ERP, and will return <b>true</b> if clearly deleted and return <b>false</b> if can only disable",
-        "operationId": "delete item erp",
-        "requestBody": {
-          "description": {
-            "test": 123
-          },
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "test": {
-                    "type": "object"
-                  }
-                },
-                "example": {
-                  "itemCode": ""
-                }
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "example": {
-                    "message": true
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Invalid input"
-          }
-        }
-      }
-    },
-    "/erpnext.controllers.foms.submit_salad_finished_goods": {
+    "/erpnext.controllers.erp_api.submit_salad_finished_goods": {
       "post": {
+        "tags": ["POST"],
         "summary": "Submit salad finished goods (Repack)",
         "description": "FOMS sends the salad product lot_id and its child material lot_ids/batch_nos. ERP creates a Repack Stock Entry with auto-generated batch (following Item naming convention), stores lot_id in foms_id field on both Stock Entry and Batch, marks child batches as is_salad_batch=1. Children can use either 'lot_id' (recommended) or 'batch_no'.",
         "operationId": "submit salad finished goods",
@@ -1353,7 +1519,35 @@
                 "type": "object",
                 "properties": {
                   "data": {
-                    "type": "object"
+                    "type": "object",
+                    "required": ["salad_item_code", "lot_id", "qty", "children"],
+                    "properties": {
+                      "salad_item_code": {"type": "string"},
+                      "lot_id": {"type": "string"},
+                      "qty": {"type": "number"},
+                      "expiry_date": {"type": "string", "format": "date"},
+                      "warehouse": {"type": "string"},
+                      "requestNo": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of Request numbers referenced for this finished goods. Stored as CSV in Stock Entry.request_no."
+                      },
+                      "children": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["item_code", "qty"],
+                          "properties": {
+                            "item_code": {"type": "string"},
+                            "lot_id": {"type": "string"},
+                            "batch_no": {"type": "string"},
+                            "qty": {"type": "number"},
+                            "uom": {"type": "string"},
+                            "warehouse": {"type": "string"}
+                          }
+                        }
+                      }
+                    }
                   }
                 },
                 "examples": {
@@ -1367,6 +1561,7 @@
                         "qty": 1,
                         "expiry_date": "2026-09-01",
                         "warehouse": "",
+                        "requestNo": ["REQ-0001", "REQ-0002"],
                         "children": [
                           {"item_code": "PR-AV-KL", "lot_id": "26-0101", "qty": 0.5, "uom": "kg", "warehouse": ""},
                           {"item_code": "PR-AV-DRE", "lot_id": "26-0102", "qty": 0.3, "uom": "kg", "warehouse": ""},
@@ -1385,6 +1580,7 @@
                         "qty": 1,
                         "expiry_date": "2026-09-01",
                         "warehouse": "",
+                        "requestNo": ["REQ-0001", "REQ-0002"],
                         "children": [
                           {"item_code": "PR-AV-KL", "batch_no": "PR-AV-KL-BN00359", "qty": 0.5, "uom": "kg", "warehouse": ""},
                           {"item_code": "PR-AV-DRE", "batch_no": "PR-AV-DRE-BN00313", "qty": 0.3, "uom": "kg", "warehouse": ""},
@@ -1405,6 +1601,16 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "object",
+                      "properties": {
+                        "stock_entry": {"type": "string"},
+                        "batch": {"type": "string"}
+                      }
+                    }
+                  },
                   "example": {
                     "message": {"stock_entry": "RE-00003/2026", "batch": "PR-MX-MES-BN00001"}
                   }
@@ -1419,6 +1625,7 @@
     },
     "/erpnext.controllers.erp_api.update_item_safety_stock": {
       "post": {
+        "tags": ["POST"],
         "summary": "Update item safety stock + reorder",
         "description": "Updates Item.safety_stock, then syncs reorder settings. If any Item Reorder rows exist, their warehouse_reorder_level is updated; otherwise, a new Item Reorder row is created with warehouse_reorder_level = safety_stock and warehouse_reorder_qty = 100.",
         "operationId": "update item safety stock",
@@ -1474,157 +1681,9 @@
         }
       }
     },
-    "/erpnext.controllers.erp_api.get_document_lotid": {
-      "get": {
-        "summary": "Retrieve Batch details and associated Stock Transactions by external Lot ID",
-        "description": "Fetches details of a specific Batch using its external 'foms_lot_id', and retrieves the 10 most recent associated Stock Ledger Entries. For each ledger entry, it fetches the full document details (e.g., Delivery Note, Purchase Receipt).",
-        "operationId": "get_batch_transactions_by_lot_id",
-        "parameters": [
-          {
-            "name": "lotid",
-            "in": "query",
-            "description": "The external FOMS Lot ID to search for.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "example": "LOT-ABC-12345"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "batch": {
-                      "type": "object",
-                      "description": "The full Batch document details.",
-                      "example": {
-                        "name": "BAT00001",
-                        "batch_id": "LOT-ABC-12345",
-                        "item_code": "RM-NS-NSA",
-                        "expiry_date": "2026-12-31",
-                        "foms_lot_id": "LOT-ABC-12345"
-                      }
-                    },
-                    "transactions": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "description": "Full document details of associated transactions (e.g., Delivery Note, Stock Entry)."
-                      },
-                      "example": [
-                        {
-                          "name": "DN-00045",
-                          "doctype": "Delivery Note",
-                          "posting_date": "2026-01-20",
-                          "customer": "Customer A",
-                          "items": [
-                            {
-                              "item_code": "...",
-                              "batch_no": "BAT00001",
-                              "qty": 10
-                            }
-                          ]
-                        },
-                        {
-                          "name": "STE-00099",
-                          "doctype": "Stock Entry",
-                          "posting_date": "2026-01-15",
-                          "purpose": "Material Issue"
-                        }
-                      ]
-                    }
-                  }
-                },
-                "example": {
-                  "batch": {
-                    "name": "BAT00001",
-                    "foms_lot_id": "LOT-ABC-12345",
-                    "item_code": "RM-NS-NSA",
-                    "expiry_date": "2026-12-31"
-                  },
-                  "transactions": [
-                    {
-                      "name": "DN-00045",
-                      "doctype": "Delivery Note",
-                      "customer": "Customer A"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Lot ID not found or no associated transactions found."
-          }
-        }
-      }
-    },
-    "/erpnext.controllers.erp_api.get_delivery_by_lotid": {
-      "get": {
-        "summary": "Retrieve Delivery Note details by Lot IDs",
-        "description": "Fetches Batch info and Delivery Notes. Note: 'lotid' parameter must be a JSON formatted string array.",
-        "operationId": "get_delivery_note_by_lot_id",
-        "parameters": [
-          {
-            "name": "lotid",
-            "in": "query",
-            "description": "A JSON string array of Lot IDs. Example: [\"LOT-001\", \"LOT-002\"]",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "example": "[\"25-1006\", \"25-0998\"]"
-          },
-          {
-            "name": "delivery_date",
-            "in": "query",
-            "description": "Target delivery date (YYYY-MM-DD).",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            },
-            "example": "2026-01-26"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "object",
-                    "properties": {
-                      "batch": {
-                        "type": "object"
-                      },
-                      "transactions": {
-                        "type": "array",
-                        "items": {
-                          "type": "object"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid JSON format in lotid parameter"
-          }
-        }
-      }
-    },
     "/erpnext.controllers.erp_api.update_package_size": {
       "post": {
+        "tags": ["POST"],
         "summary": "Update package size for work order",
         "description": "Update the packaging size for a work order based on Lot ID. Changes the packet size, conversion factor, and required packaging item quantities.",
         "operationId": "update package size",
@@ -1672,107 +1731,9 @@
         }
       }
     },
-    "/erpnext.controllers.erp_api.get_item_order": {
-      "get": {
-        "summary": "Get Purchase Orders for Item",
-        "description": "Retrieve all in-progress Purchase Orders for a specific item and company. Returns order details including quantities, schedule dates, and status.",
-        "operationId": "get_item_order",
-        "parameters": [
-          {
-            "name": "item_code",
-            "in": "query",
-            "description": "The item code to search for in Purchase Orders",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "example": "RM-NS-NPA"
-          },
-          {
-            "name": "company",
-            "in": "query",
-            "description": "The company name to filter Purchase Orders",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "example": "Greenphyto Pte Ltd"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string",
-                        "description": "Purchase Order number"
-                      },
-                      "status": {
-                        "type": "string",
-                        "description": "Current status of the Purchase Order"
-                      },
-                      "transaction_date": {
-                        "type": "string",
-                        "format": "date",
-                        "description": "Date when the PO was created"
-                      },
-                      "required_date": {
-                        "type": "string",
-                        "format": "date",
-                        "description": "Expected delivery date for this item"
-                      },
-                      "item_code": {
-                        "type": "string",
-                        "description": "Item code"
-                      },
-                      "stock_qty": {
-                        "type": "number",
-                        "description": "Quantity in stock UOM"
-                      },
-                      "stock_uom": {
-                        "type": "string",
-                        "description": "Stock Unit of Measure"
-                      }
-                    }
-                  }
-                },
-                "example": [
-                  {
-                    "name": "PO-2026-00123",
-                    "status": "To Receive and Bill",
-                    "transaction_date": "2026-04-15",
-                    "required_date": "2026-05-10",
-                    "item_code": "RM-NS-NPA",
-                    "stock_qty": 100.0,
-                    "stock_uom": "Kg"
-                  },
-                  {
-                    "name": "PO-2026-00145",
-                    "status": "To Receive",
-                    "transaction_date": "2026-04-20",
-                    "required_date": "2026-05-15",
-                    "item_code": "RM-NS-NPA",
-                    "stock_qty": 50.0,
-                    "stock_uom": "Kg"
-                  }
-                ]
-              }
-            }
-          },
-          "404": {
-            "description": "Item not found"
-          }
-        }
-      }
-    },
     "/erpnext.controllers.erp_api.receive_forecast": {
       "post": {
+        "tags": ["POST"],
         "summary": "Receive Forecast Data",
         "description": "Receive forecast data from external server and create/update Request documents. Maps custom names to ERP master data via Forecast Settings, then creates or updates Request documents with the mapped data. Duplicate detection: Request level (proposed_customer + delivery_date), Item level (item_code - qty replaced if exists).",
         "operationId": "receive forecast",
@@ -1934,31 +1895,500 @@
         }
       }
     },
-    "/erpnext.controllers.erp_api.get_lead_time": {
+    "/erpnext.controllers.erp_api.update_batch_distribution": {
       "post": {
-        "summary": "Get Lead Time by Custom Names",
-        "description": "Get lead time for items by custom names from Forecast Settings. Maps custom names to item codes, then retrieves lead_time_days from Item master. Returns min/max lead time and detail per custom name.",
-        "operationId": "get lead time",
+        "tags": ["POST"],
+        "summary": "Update Batch Distribution",
+        "description": "Update the batch distribution breakdown (packaging, qty, uom) for the batch matching the given lot ID (Batch.foms_lot_id). Stored in Batch.batch_distribution child table.",
+        "operationId": "update batch distribution",
         "requestBody": {
-          "description": "Array of veg names to lookup",
+          "description": "Batch distribution breakdown for a lot ID",
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "veg_names": {
-                    "type": "string",
-                    "description": "JSON string array of veg names"
+                  "lotId": {
+                    "type": "string"
+                  },
+                  "breakdown": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "packaging": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "qty": {
+                          "type": "number"
+                        },
+                        "uom": {
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
+                },
+                "example": {
+                  "lotId": "26-1234",
+                  "breakdown": [
+                    {
+                      "packaging": "Package (140g) - GP Type A",
+                      "qty": 14,
+                      "uom": "kg"
+                    },
+                    {
+                      "packaging": "Package (110g) - GP Type A",
+                      "qty": 5.5,
+                      "uom": "kg"
+                    },
+                    {
+                      "packaging": null,
+                      "qty": 0.5,
+                      "uom": "kg"
+                    }
+                  ]
                 }
-              },
-              "example": {
-                "veg_names": "[\"Kai Lan\", \"Komatsuna\"]"
               }
             }
           },
           "required": true
         },
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "message": {
+                      "result": true,
+                      "batch": "PR-LV-CO-BN00133"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No batch found for lot ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "message": {
+                      "result": false,
+                      "error": "No Batch found for lot_id 26-1234-001"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/erpnext.controllers.erp_api.get_document_lotid": {
+      "get": {
+        "tags": ["GET"],
+        "summary": "Retrieve Batch details and associated Stock Transactions by external Lot ID",
+        "description": "Fetches details of a specific Batch using its external 'foms_lot_id', and retrieves the 10 most recent associated Stock Ledger Entries. For each ledger entry, it fetches the full document details (e.g., Delivery Note, Purchase Receipt).",
+        "operationId": "get_batch_transactions_by_lot_id",
+        "parameters": [
+          {
+            "name": "lotid",
+            "in": "query",
+            "description": "The external FOMS Lot ID to search for.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "LOT-ABC-12345"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "batch": {
+                      "type": "object",
+                      "description": "The full Batch document details.",
+                      "example": {
+                        "name": "BAT00001",
+                        "batch_id": "LOT-ABC-12345",
+                        "item_code": "RM-NS-NSA",
+                        "expiry_date": "2026-12-31",
+                        "foms_lot_id": "LOT-ABC-12345"
+                      }
+                    },
+                    "transactions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "Full document details of associated transactions (e.g., Delivery Note, Stock Entry)."
+                      },
+                      "example": [
+                        {
+                          "name": "DN-00045",
+                          "doctype": "Delivery Note",
+                          "posting_date": "2026-01-20",
+                          "customer": "Customer A",
+                          "items": [
+                            {
+                              "item_code": "...",
+                              "batch_no": "BAT00001",
+                              "qty": 10
+                            }
+                          ]
+                        },
+                        {
+                          "name": "STE-00099",
+                          "doctype": "Stock Entry",
+                          "posting_date": "2026-01-15",
+                          "purpose": "Material Issue"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "batch": {
+                    "name": "BAT00001",
+                    "foms_lot_id": "LOT-ABC-12345",
+                    "item_code": "RM-NS-NSA",
+                    "expiry_date": "2026-12-31"
+                  },
+                  "transactions": [
+                    {
+                      "name": "DN-00045",
+                      "doctype": "Delivery Note",
+                      "customer": "Customer A"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lot ID not found or no associated transactions found."
+          }
+        }
+      }
+    },
+    "/erpnext.controllers.erp_api.get_delivery_by_lotid": {
+      "get": {
+        "tags": ["GET"],
+        "summary": "Retrieve Delivery Note details by Lot IDs",
+        "description": "Fetches Batch info and Delivery Notes. Note: 'lotid' parameter must be a JSON formatted string array.",
+        "operationId": "get_delivery_note_by_lot_id",
+        "parameters": [
+          {
+            "name": "lotid",
+            "in": "query",
+            "description": "A JSON string array of Lot IDs. Example: [\"LOT-001\", \"LOT-002\"]",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "[\"25-1006\", \"25-0998\"]"
+          },
+          {
+            "name": "delivery_date",
+            "in": "query",
+            "description": "Target delivery date (YYYY-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-01-26"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "batch": {
+                        "type": "object"
+                      },
+                      "transactions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON format in lotid parameter"
+          }
+        }
+      }
+    },
+    "/erpnext.controllers.erp_api.get_item_order": {
+      "get": {
+        "tags": ["GET"],
+        "summary": "Get Purchase Orders for Item",
+        "description": "Retrieve all in-progress Purchase Orders for a specific item and company. Returns ordered, received, and outstanding quantities, schedule dates, warehouse, PO status, and receipt status.",
+        "operationId": "get_item_order",
+        "parameters": [
+          {
+            "name": "item_code",
+            "in": "query",
+            "description": "The item code to search for in Purchase Orders",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "RM-NS-NPA"
+          },
+          {
+            "name": "company",
+            "in": "query",
+            "description": "The company name to filter Purchase Orders",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Greenphyto Pte Ltd"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "purchase_order": {
+                        "type": "string",
+                        "description": "Purchase Order number"
+                      },
+                      "purchase_order_item": {
+                        "type": "string",
+                        "description": "Purchase Order Item row ID"
+                      },
+                      "po_status": {
+                        "type": "string",
+                        "description": "Current status of the Purchase Order"
+                      },
+                      "transaction_date": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Date when the PO was created"
+                      },
+                      "required_date": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Expected delivery date for this item"
+                      },
+                      "item_code": {
+                        "type": "string",
+                        "description": "Item code"
+                      },
+                      "ordered_qty": {
+                        "type": "number",
+                        "description": "Ordered quantity in stock UOM"
+                      },
+                      "received_qty": {
+                        "type": "number",
+                        "description": "Received quantity in stock UOM"
+                      },
+                      "outstanding_qty": {
+                        "type": "number",
+                        "description": "Outstanding quantity in stock UOM"
+                      },
+                      "stock_uom": {
+                        "type": "string",
+                        "description": "Stock Unit of Measure"
+                      },
+                      "warehouse": {
+                        "type": "string",
+                        "description": "Target warehouse"
+                      },
+                      "receipt_status": {
+                        "type": "string",
+                        "description": "Receipt status: Pending Receipt, Partially Received, or Fully Received"
+                      }
+                    }
+                  }
+                },
+                "example": [
+                  {
+                    "purchase_order": "PO-2026-00123",
+                    "purchase_order_item": "abc123def456",
+                    "po_status": "To Receive and Bill",
+                    "transaction_date": "2026-04-15",
+                    "required_date": "2026-05-10",
+                    "item_code": "RM-NS-NPA",
+                    "ordered_qty": 100.0,
+                    "received_qty": 40.0,
+                    "outstanding_qty": 60.0,
+                    "stock_uom": "Kg",
+                    "warehouse": "Stores - GPL",
+                    "receipt_status": "Partially Received"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Item not found"
+          }
+        }
+      }
+    },
+    "/erpnext.controllers.erp_api.get_item_purchase_history": {
+      "get": {
+        "tags": ["GET"],
+        "summary": "Get Item Purchase History",
+        "description": "Retrieve purchase history of items grouped by supplier. Returns total ordered quantity per vendor, last purchase date, item name, and non-stock flag. Supports optional filters: item_code, supplier_code, and fuzzy item_name search.",
+        "operationId": "get_item_purchase_history",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "query",
+            "description": "The company name to filter Purchase Orders",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Greenphyto Pte Ltd"
+          },
+          {
+            "name": "item_code",
+            "in": "query",
+            "description": "Optional. Filter by exact item code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "RM-NS-NPA"
+          },
+          {
+            "name": "supplier_code",
+            "in": "query",
+            "description": "Optional. Filter by exact supplier code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "SUP-0001"
+          },
+          {
+            "name": "item_name",
+            "in": "query",
+            "description": "Optional. Fuzzy search on item name (LIKE %value%)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "natural"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item_code": {
+                        "type": "string",
+                        "description": "Item code"
+                      },
+                      "item_name": {
+                        "type": "string",
+                        "description": "Item name"
+                      },
+                      "supplier_code": {
+                        "type": "string",
+                        "description": "Supplier ID"
+                      },
+                      "company": {
+                        "type": "string",
+                        "description": "Company name"
+                      },
+                      "total_ordered_qty": {
+                        "type": "number",
+                        "description": "Total ordered quantity from this supplier in stock UOM"
+                      },
+                      "stock_uom": {
+                        "type": "string",
+                        "description": "Stock Unit of Measure"
+                      },
+                      "last_purchase_date": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Date of the most recent Purchase Order for this item from this supplier"
+                      },
+                      "is_non_stock": {
+                        "type": "integer",
+                        "description": "1 if item is a non-stock item, 0 otherwise"
+                      }
+                    }
+                  }
+                },
+                "example": [
+                  {
+                    "item_code": "RM-NS-NPA",
+                    "item_name": "Natural Preservative",
+                    "supplier_code": "SUP-0001",
+                    "company": "Greenphyto Pte Ltd",
+                    "total_ordered_qty": 350.0,
+                    "stock_uom": "Kg",
+                    "last_purchase_date": "2026-03-20",
+                    "is_non_stock": 1
+                  }
+                ]
+              }
+            }
+          },
+          "412": {
+            "description": "Company parameter is required"
+          }
+        }
+      }
+    },
+    "/erpnext.controllers.erp_api.get_lead_time": {
+      "get": {
+        "tags": ["GET"],
+        "summary": "Get Lead Time by Custom Names",
+        "description": "Get lead time for items by custom names from Forecast Settings. Maps custom names to item codes, then retrieves lead_time_days from Item master. Returns min/max lead time and detail per custom name.",
+        "operationId": "get lead time",
+        "parameters": [
+          {
+            "name": "veg_names",
+            "in": "query",
+            "description": "JSON string array of veg names",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "[\"Kai Lan\", \"Komatsuna\"]"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful operation",
@@ -2009,48 +2439,59 @@
       }
     },
     "/erpnext.controllers.erp_api.get_item_price": {
-      "post": {
+      "get": {
+        "tags": ["GET"],
         "summary": "Get Item Price",
         "description": "Get item price from Item Price master. Use <b>is_selling</b> to choose between Standard Selling (1) or Standard Buying (0) price list.",
         "operationId": "get item price",
-        "requestBody": {
-          "description": "Item price request",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "item_code": {
-                    "type": "string",
-                    "description": "Item code (mandatory)"
-                  },
-                  "is_selling": {
-                    "type": "integer",
-                    "enum": [0, 1],
-                    "description": "1 for selling price (Standard Selling), 0 for buying price (Standard Buying). Default: 1"
-                  },
-                  "customer": {
-                    "type": "string",
-                    "description": "Customer name or custom name from Forecast Settings (e.g. 'NTUC' maps to 'NTUC Fairprice Co-Operative Limited'). Optional."
-                  },
-                  "transaction_date": {
-                    "type": "string",
-                    "format": "date",
-                    "description": "Transaction date for price validity (optional)"
-                  }
-                },
-                "required": ["item_code"],
-                "example": {
-                  "item_code": "PR-AV-KL",
-                  "is_selling": 1,
-                  "customer": "NTUC Fairprice Co-Operative Limited",
-                  "transaction_date": "2026-07-06"
-                }
-              }
-            }
+        "parameters": [
+          {
+            "name": "item_code",
+            "in": "query",
+            "description": "Item code (mandatory)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "PR-AV-KL"
           },
-          "required": true
-        },
+          {
+            "name": "is_selling",
+            "in": "query",
+            "description": "1 for selling price (Standard Selling), 0 for buying price (Standard Buying). Default: 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ],
+              "default": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Customer name or custom name from Forecast Settings (e.g. 'NTUC' maps to 'NTUC Fairprice Co-Operative Limited'). Optional.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "NTUC Fairprice Co-Operative Limited"
+          },
+          {
+            "name": "transaction_date",
+            "in": "query",
+            "description": "Transaction date for price validity (optional)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-07-06"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful operation",
@@ -2095,36 +2536,33 @@
       }
     },
     "/erpnext.stock.get_item_details.get_conversion_factor": {
-      "post": {
+      "get": {
+        "tags": ["GET"],
         "summary": "Get UOM Conversion Factor for Item",
         "description": "Get the conversion factor between a specified UOM and the item's stock UOM.",
         "operationId": "get conversion factor",
-        "requestBody": {
-          "description": "Conversion factor request",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "item_code": {
-                    "type": "string",
-                    "description": "Item code (mandatory)"
-                  },
-                  "uom": {
-                    "type": "string",
-                    "description": "Target UOM to convert (mandatory)"
-                  }
-                },
-                "required": ["item_code", "uom"],
-                "example": {
-                  "item_code": "PR-AV-KL",
-                  "uom": "Kg"
-                }
-              }
-            }
+        "parameters": [
+          {
+            "name": "item_code",
+            "in": "query",
+            "description": "Item code (mandatory)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "PR-AV-KL"
           },
-          "required": true
-        },
+          {
+            "name": "uom",
+            "in": "query",
+            "description": "Target UOM to convert (mandatory)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Kg"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful operation",
@@ -2154,25 +2592,304 @@
       }
     },
     "/erpnext.controllers.erp_api.get_item_uom": {
-      "post": {
+      "get": {
+        "tags": ["GET"],
         "summary": "Get Item UOM Details",
-        "description": "Get stock UOM and all available UOMs with conversion factors for an item. Supports custom names from Forecast Settings (e.g. 'Kai Lan' maps to 'PR-AV-KL').",
+        "description": "Get stock UOM and all available UOMs with conversion factors for an item. Supports custom names from Forecast Settings (e.g. 'Kai Lan' maps to 'PR-AV-KL'). Always returns a list. If item_code is given, the list holds that single item. If empty, returns all enabled items.",
         "operationId": "get item uom",
+        "parameters": [
+          {
+            "name": "item_code",
+            "in": "query",
+            "description": "Item code or custom name from Forecast Settings (optional). Empty returns all enabled items",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Kai Lan"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation. Always an array, one element when item_code is given",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item_code": {
+                        "type": "string",
+                        "description": "Resolved item code"
+                      },
+                      "stock_uom": {
+                        "type": "string",
+                        "description": "Base stock UOM of the item"
+                      },
+                      "default_packaging": {
+                        "type": "string",
+                        "description": "Default packaging UOM for the item"
+                      },
+                      "uoms": {
+                        "type": "array",
+                        "description": "List of available UOMs with conversion factors",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "uom": {
+                              "type": "string"
+                            },
+                            "conversion_factor": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "message": [
+                    {
+                      "item_code": "PR-AV-KL",
+                      "stock_uom": "Kg",
+                      "default_packaging": "Package (200g) - GP Type A",
+                      "uoms": [
+                        {
+                          "uom": "Kg",
+                          "conversion_factor": 1.0
+                        },
+                        {
+                          "uom": "Package (200g) - GP Type A",
+                          "conversion_factor": 0.2
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or item not found"
+          }
+        }
+      }
+    },
+    "/erpnext.controllers.erp_api.get_item_material": {
+      "get": {
+        "tags": ["GET"],
+        "summary": "Get Item Material Number, Material Group and Material Type",
+        "description": "Return item_name (title), material_number, material_group, material_type (from the item's Material Group), description and current valuation_rate of enabled (disabled = 0) items. Always returns a list. If item_code is given, the list holds that single item. If empty, all enabled items, optionally filtered by item_group (child groups included). item_group is ignored when item_code is given.",
+        "operationId": "get_item_material",
+        "parameters": [
+          {
+            "name": "item_code",
+            "in": "query",
+            "description": "Item code (optional). Empty returns all enabled items",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "PR-AV-KL"
+          },
+          {
+            "name": "item_group",
+            "in": "query",
+            "description": "Item Group filter (optional, child groups included). Used only when item_code is empty",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Products"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation. Always an array, one element when item_code is given",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item_code": {
+                        "type": "string"
+                      },
+                      "item_name": {
+                        "type": "string"
+                      },
+                      "material_number": {
+                        "type": "string"
+                      },
+                      "material_group": {
+                        "type": "string"
+                      },
+                      "material_type": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "valuation_rate": {
+                        "type": "number",
+                        "description": "Current valuation rate (as of request time). Weighted average of stock_value / actual_qty across all warehouses with stock. Falls back to Item.valuation_rate when the item has no stock"
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "message": [
+                    {
+                      "item_code": "PR-AV-KL",
+                      "item_name": "Kai Lan",
+                      "material_number": "MAT-0001",
+                      "material_group": "Vegetables",
+                      "material_type": "Finished Goods",
+                      "description": "Kai Lan, fresh",
+                      "valuation_rate": 10.0
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Item (not found or disabled) or Item Group not found"
+          }
+        }
+      }
+    },
+    "/erpnext.controllers.erp_api.get_stock_snapshot": {
+      "get": {
+        "tags": ["GET"],
+        "summary": "Get Stock Snapshot by Warehouse",
+        "description": "Last stock ledger balance of every item in a warehouse as of a date (end of day). Reads the last Stock Ledger Entry per item and warehouse, no transaction range calculation. Group warehouse includes all child warehouses. Items with zero balance are skipped. Date defaults to today.",
+        "operationId": "get_stock_snapshot",
+        "parameters": [
+          {
+            "name": "warehouse",
+            "in": "query",
+            "description": "Warehouse name (group allowed)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Stores - GPL"
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "Snapshot date (YYYY-MM-DD). Default today",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-25"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "warehouse": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "item_code": {
+                            "type": "string"
+                          },
+                          "item_name": {
+                            "type": "string"
+                          },
+                          "part_number": {
+                            "type": "string",
+                            "description": "Item material number"
+                          },
+                          "stock_uom": {
+                            "type": "string"
+                          },
+                          "warehouse": {
+                            "type": "string"
+                          },
+                          "qty": {
+                            "type": "number",
+                            "description": "Balance qty in stock UOM"
+                          },
+                          "valuation_rate": {
+                            "type": "number"
+                          },
+                          "stock_value": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "message": {
+                    "warehouse": "Stores - GPL",
+                    "date": "2026-11-25",
+                    "items": [
+                      {
+                        "item_code": "PR-AV-KL",
+                        "item_name": "Kai Lan",
+                        "part_number": "MAT-0001",
+                        "stock_uom": "Kg",
+                        "warehouse": "Stores - GPL",
+                        "qty": 120.5,
+                        "valuation_rate": 10.0,
+                        "stock_value": 1205.0
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Warehouse not found"
+          }
+        }
+      }
+    },
+    "/erpnext.controllers.erp_api.delete_item": {
+      "delete": {
+        "tags": ["DELETE"],
+        "summary": "Delete item on erp",
+        "description": "Delete item on ERP, and will return <b>true</b> if clearly deleted and return <b>false</b> if can only disable",
+        "operationId": "delete item erp",
         "requestBody": {
-          "description": "Item UOM request",
+          "description": {
+            "test": 123
+          },
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "item_code": {
-                    "type": "string",
-                    "description": "Item code or custom name from Forecast Settings (mandatory)"
+                  "test": {
+                    "type": "object"
                   }
                 },
-                "required": ["item_code"],
                 "example": {
-                  "item_code": "Kai Lan"
+                  "itemCode": ""
                 }
               }
             }
@@ -2185,59 +2902,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "item_code": {
-                      "type": "string",
-                      "description": "Resolved item code"
-                    },
-                    "stock_uom": {
-                      "type": "string",
-                      "description": "Base stock UOM of the item"
-                    },
-                    "default_packaging": {
-                      "type": "string",
-                      "description": "Default packaging UOM for the item"
-                    },
-                    "uoms": {
-                      "type": "array",
-                      "description": "List of available UOMs with conversion factors",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "uom": {
-                            "type": "string"
-                          },
-                          "conversion_factor": {
-                            "type": "number"
-                          }
-                        }
-                      }
-                    }
-                  }
-                },
-                "example": {
-                  "message": {
-                    "item_code": "PR-AV-KL",
-                    "stock_uom": "Kg",
-                    "default_packaging": "Package (200g) - GP Type A",
-                    "uoms": [
-                      {
-                        "uom": "Kg",
-                        "conversion_factor": 1.0
-                      },
-                      {
-                        "uom": "Package (200g) - GP Type A",
-                        "conversion_factor": 0.2
-                      }
-                    ]
+                  "example": {
+                    "message": true
                   }
                 }
               }
             }
           },
-          "400": {
-            "description": "Invalid input or item not found"
+          "404": {
+            "description": "Invalid input"
           }
         }
       }

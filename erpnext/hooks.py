@@ -553,6 +553,7 @@ doc_events = {
 	},
 	"Batch": {
 		"on_update": "erpnext.controllers.foms.sync_log",
+		"after_insert": "erpnext.controllers.erp_api.retry_batch_distribution_on_new_batch",
 	},
 	"Stock Entry": {
 		"on_submit": [
@@ -617,6 +618,8 @@ scheduler_events = {
 			"erpnext.manufacturing.doctype.bom_update_log.bom_update_log.resume_bom_cost_update_jobs",
 			"erpnext.controllers.erp_api.run_pending_harvesting_transfer",
 			"erpnext.controllers.erp_api.run_pending_harvesting",
+			"erpnext.controllers.erp_api.run_pending_mix_product",
+			"erpnext.controllers.erp_api.run_pending_batch_distribution",
 		],
 		"0/30 * * * *": [
 			"erpnext.controllers.uob.sync_uob_file",
