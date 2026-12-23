@@ -97,11 +97,38 @@ class TestFomsLogConflict(unittest.TestCase):
 
 	def test_operation_is_posted_again_after_a_conflict(self):
 		conflict = frappe.QueryDeadlockError
-		self.assertEqual(self.post_operation([conflict, conflict, "ok"]), ("ok", 3, 0))
+		posted = {"result": True}
+		self.assertEqual(self.post_operation([conflict, conflict, posted]), (posted, 3, 0))
 		self.assertEqual(self.post_operation(conflict), (conflict, 5, 1))
 
 	def test_operation_error_is_not_left_in_progress(self):
 		self.assertEqual(self.post_operation(frappe.ValidationError), (frappe.ValidationError, 1, 1))
+
+	def test_operation_that_must_wait_is_retried_by_the_scheduler(self):
+		wait = {"result": False, "error": "Operation 2 should be complete first."}
+		self.assertEqual(self.post_operation([wait]), (wait, 1, 1))
+
+	def test_reports_are_queued_at_once(self):
+		"""as in v14: a worker posts at once, the scheduler only repeats what failed"""
+		from erpnext.controllers import erp_api
+
+		log = frappe._dict(name="LOG", status="Unknown")
+		work_order = frappe.db.get_value("Work Order", {"docstatus": 1, "status": "Not Started"})
+		if not work_order:
+			self.skipTest("no open Work Order")
+		with patch.object(erp_api, "save_log", return_value=log), patch.object(
+			erp_api, "enqueue_foms_job"
+		) as queued, patch.object(erp_api, "should_run_now", return_value=False), patch.object(
+			erp_api, "is_in_progress", return_value=False
+		), patch.object(erp_api, "get_foms_settings", return_value=0), patch.object(frappe.db, "commit"):
+			for operation in (1, 2, 3):
+				result = erp_api.update_work_order_operation_status(operation, 100, [], ERPWorkOrderID=work_order)
+				self.assertEqual(result["message"], "Queued")
+			result = erp_api.submit_work_order_finish_goods(work_order, packets=1, expiryDate="2027-01-01")
+			self.assertEqual(result["message"], "Queued")
+			for call in queued.call_args_list:
+				self.assertTrue(callable(frappe.get_attr(call.kwargs["method"])))
+		self.assertEqual(queued.call_count, 4)
 
 
 class TestMaterialRequestRateCheck(unittest.TestCase):

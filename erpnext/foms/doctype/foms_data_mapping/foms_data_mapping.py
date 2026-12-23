@@ -119,6 +119,27 @@ def mark_failed(log_name, error_message="", commit=False):
 	return True
 
 
+def reclaim_stale_in_progress(stale_minutes=30, commit=True):
+	"""Reset logs stuck In Progress for too long back to Failed.
+
+	A worker that crashes after claiming a log (status In Progress) but before
+	finishing leaves it stuck: the scheduler skips In Progress, so it would
+	never be retried. This releases such stale claims (based on modified time)
+	so the scheduler picks them up again."""
+	frappe.db.sql(
+		"""
+		update `tabFOMS Data Mapping`
+		set status = 'Failed',
+			error_message = 'Reclaimed: stuck In Progress (worker crash or lost job)'
+		where status = 'In Progress'
+			and modified < (NOW() - INTERVAL %s MINUTE)
+		""",
+		(stale_minutes,),
+	)
+	if commit:
+		frappe.db.commit()
+
+
 def should_run_now(now=False):
 	"""True if the request must be executed synchronously: either the caller
 	asked for it (now=1) or Manufacturing Settings disables enqueueing."""

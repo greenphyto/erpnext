@@ -29,7 +29,7 @@ from erpnext.gp_erp.controllers.stock.batch import get_available_batch
 from erpnext.stock.serial_batch_bundle import get_batch_nos
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from frappe.utils.file_manager import save_file, save_url
-from erpnext.foms.doctype.foms_data_mapping.foms_data_mapping import create_foms_data, update_data_result, make_in_progress, enqueue_foms_job, mark_failed, is_in_progress, should_run_now
+from erpnext.foms.doctype.foms_data_mapping.foms_data_mapping import create_foms_data, update_data_result, make_in_progress, enqueue_foms_job, mark_failed, is_in_progress, should_run_now, reclaim_stale_in_progress
 from datetime import datetime, timedelta
 from erpnext.stock.utils import get_default_warehouse
 from erpnext.stock.stock_ledger import get_valuation_rate
@@ -586,23 +586,53 @@ def update_work_order_operation_status(operationNo, percentage=0, rawMaterials=[
 			"message": "Already updated (se)"
 		}
 
-	if cint(operationNo) == 3 and not now:
-		return {
-			"result":True,
-			"message":"Scheduled"
-		}
-	else:
-		return post_work_order_operation(log_res.name, ERPWorkOrderID, operationNo, percentage, rawMaterials)
+	handler_kwargs = {
+		"log_name": log_res.name,
+		"ERPWorkOrderID": ERPWorkOrderID,
+		"operationNo": operationNo,
+		"percentage": percentage,
+		"rawMaterials": rawMaterials,
+	}
+	if should_run_now(now):
+		return post_work_order_operation(**handler_kwargs)
 
-def post_work_order_operation(log_name, ERPWorkOrderID, operationNo, percentage, rawMaterials, max_attempts=5):
-	"""Post one operation. Lots that use the same materials at the same moment conflict in the
-	database: post again from a fresh read. Any other error marks the log Failed, because a log
-	that stays In Progress makes the next call from FOMS be ignored."""
+	# Accept the request immediately and let a worker post it. When that fails the log is
+	# Failed and the scheduler (run_pending_harvesting_transfer) tries again.
+	enqueue_foms_job(
+		method="erpnext.controllers.erp_api.post_work_order_operation",
+		log_name=log_res.name,
+		handler_kwargs=handler_kwargs,
+	)
+	return {
+		"result": True,
+		"percentage": percentage,
+		"message": "Queued",
+	}
+
+def post_work_order_operation(log_name, ERPWorkOrderID, operationNo, percentage, rawMaterials):
+	return run_foms_posting(
+		_update_work_order_operation_status,
+		log_name,
+		log_name=log_name,
+		ERPWorkOrderID=ERPWorkOrderID,
+		operationNo=operationNo,
+		percentage=percentage,
+		rawMaterials=rawMaterials,
+	)
+
+def post_work_order_finish_goods(log_name, **kwargs):
+	return run_foms_posting(_submit_work_order_finish_goods, log_name, log_name=log_name, **kwargs)
+
+def run_foms_posting(method, foms_log, max_attempts=5, **kwargs):
+	"""Run one FOMS posting in its own transaction. Lots that use the same materials at the same
+	moment conflict in the database: post again from a fresh read. Anything else that is not
+	posted marks the log Failed, because a log that stays In Progress is ignored by the next
+	call from FOMS and by the scheduler."""
 	for attempt in range(1, max_attempts + 1):
 		try:
-			result = _update_work_order_operation_status(
-				log_name, ERPWorkOrderID, operationNo, percentage, rawMaterials
-			)
+			result = method(**kwargs)
+			if result and result.get("result") is False:
+				mark_failed(foms_log, error_message=result.get("error"))
 			frappe.db.commit()
 			return result
 		except Exception as e:
@@ -610,7 +640,7 @@ def post_work_order_operation(log_name, ERPWorkOrderID, operationNo, percentage,
 			if isinstance(e, frappe.QueryDeadlockError) and attempt < max_attempts:
 				time.sleep(random.uniform(0.1, 0.5) * attempt)
 				continue
-			mark_failed(log_name, error_message=str(e), commit=True)
+			mark_failed(foms_log, error_message=str(e), commit=True)
 			raise
 
 from erpnext.manufacturing.doctype.work_order.work_order import close_work_order, make_scrap_materials
@@ -787,10 +817,13 @@ def run_pending_harvesting_transfer():
 	end_range = now_time - timedelta(minutes=5)
 	old_month = now_time - timedelta(days=30)
 
+	# release logs stuck In Progress (worker crash / lost job) so they get retried
+	reclaim_stale_in_progress(stale_minutes=30)
+
 	# save traceback and print after end of looping
 	errors = []
 
-	data = frappe.db.sql("select name,data_name, raw_data from `tabFOMS Data Mapping` where status in ('Unknown', 'In Progress', 'Failed') and data_type = 'Work Order' and created_on between %s and %s ", (old_month, end_range), as_dict=1)
+	data = frappe.db.sql("select name,data_name, raw_data from `tabFOMS Data Mapping` where status in ('Unknown', 'Failed') and data_type = 'Work Order' and created_on between %s and %s ", (old_month, end_range), as_dict=1)
 	for d in data:
 		data = json.loads(d.raw_data)
 
@@ -799,14 +832,13 @@ def run_pending_harvesting_transfer():
 
 		if "Operation 3" in d.data_name:
 			try:
-				_update_work_order_operation_status(
+				post_work_order_operation(
 					log_name=d.name,
 					ERPWorkOrderID=data.get('ERPWorkOrderID'), 
 					operationNo=flt(data.get('operationNo')), 
 					percentage=flt(data.get('percentage')), 
 					rawMaterials=data.get('rawMaterials'),
 				)
-				frappe.db.commit()
 			except Exception as e:
 				errors.append({
 					"data_name": d.data_name,
@@ -839,21 +871,38 @@ def submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate=
 	if now:
 		log_data['now'] = now
 
-	save_log("Work Order", data_name, log_data, reopen=1, now=now, endpoint="submit_work_order_finish_goods")
-
-	if cint(now):
-		return _submit_work_order_finish_goods(
-			erpWorkOrderID = erpWorkOrderID, 
-			packets = packets, 
-			qty = qty, 
-			expiryDate = expiryDate, 
-			draft = draft
-		)
-	else:
+	# a worker is already processing this request: ignore the duplicate call
+	if is_in_progress("Work Order", data_name):
 		return {
 			"result": True,
-			"message":"Scheduled"
+			"message": "In Progress",
 		}
+
+	# saved now, the worker and the scheduler need the log
+	log = save_log("Work Order", data_name, log_data, reopen=1, now=1, endpoint="submit_work_order_finish_goods")
+	frappe.db.commit()
+
+	handler_kwargs = {
+		"erpWorkOrderID": erpWorkOrderID,
+		"packets": packets,
+		"qty": qty,
+		"expiryDate": expiryDate,
+		"draft": draft,
+		"log_name": log.name,
+	}
+	if should_run_now(now):
+		return post_work_order_finish_goods(**handler_kwargs)
+
+	# When the worker fails the log is Failed and the scheduler (run_pending_harvesting) tries again
+	enqueue_foms_job(
+		method="erpnext.controllers.erp_api.post_work_order_finish_goods",
+		log_name=log.name,
+		handler_kwargs=handler_kwargs,
+	)
+	return {
+		"result": True,
+		"message": "Queued",
+	}
 
 from erpnext.controllers.erp import detect_work_order_different
 def _submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate="", draft=False, log_name=None):
@@ -868,7 +917,8 @@ def _submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate
 	company = frappe.db.get_value("Work Order", ERPWorkOrderID, "company")
 	switch_to_company_admin(company)
 
-	wo_doc = frappe.get_doc("Work Order", ERPWorkOrderID)
+	# locked: the worker and the scheduler must not finish the same Work Order twice
+	wo_doc = frappe.get_doc("Work Order", ERPWorkOrderID, for_update=True)
 	work_order_name = wo_doc.name
 	status = wo_doc.status
 	conversion_factor = wo_doc.conversion_factor
@@ -961,9 +1011,12 @@ def run_pending_harvesting():
 	end_range = now_time - timedelta(minutes=10)
 	old_month = now_time - timedelta(days=30)
 
+	# release logs stuck In Progress (worker crash / lost job) so they get retried
+	reclaim_stale_in_progress(stale_minutes=30)
+
 	errors = []
 
-	data_list = frappe.db.sql("select name, raw_data, data_name from `tabFOMS Data Mapping` where status = 'Unknown' and created_on between  %s and %s ", (old_month, end_range), as_dict=1)
+	data_list = frappe.db.sql("select name, raw_data, data_name from `tabFOMS Data Mapping` where status in ('Unknown', 'Failed') and created_on between  %s and %s ", (old_month, end_range), as_dict=1)
 	for d in data_list:
 		data = json.loads(d.raw_data)
 		if "ERPWorkOrderID" in data:
@@ -975,7 +1028,7 @@ def run_pending_harvesting():
 		
 		if "Finish Work Order" in d.data_name:
 			try:
-				_submit_work_order_finish_goods(
+				post_work_order_finish_goods(
 					erpWorkOrderID=data.get('erpWorkOrderID'), 
 					packets=flt(data.get('packets')), 
 					qty=flt(data.get('qty')), 
@@ -983,7 +1036,6 @@ def run_pending_harvesting():
 					draft=cint(data.get('draft')),
 					log_name=d.name
 				)
-				frappe.db.commit()
 			except Exception as e:
 				errors.append({
 					"data_name": d.data_name,
