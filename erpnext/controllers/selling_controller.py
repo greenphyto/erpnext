@@ -598,7 +598,7 @@ class SellingController(StockController):
 					d.incoming_rate = d.rate
 
 				# For internal transfers use incoming rate as the valuation rate
-				if self.is_internal_transfer():
+				if self.is_internal_transfer() and not self.get("is_lazada_order"):
 					if self.doctype == "Delivery Note" or self.get("update_stock"):
 						if d.doctype == "Packed Item":
 							incoming_rate = flt(
@@ -857,6 +857,9 @@ class SellingController(StockController):
 						"Row {0}: Delivery Warehouse ({1}) and Customer Warehouse ({2}) can not be same"
 					).format(d.idx, warehouse, warehouse)
 				)
+
+		if self.get("is_lazada_order"):
+			return
 
 		if not self.get("is_internal_customer") and any(d.get("target_warehouse") for d in items):
 			msg = _("Target Warehouse is set for some items but the customer is not an internal customer.")

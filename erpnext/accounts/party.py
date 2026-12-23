@@ -183,7 +183,27 @@ def _get_party_details(
 	if not party_details.get("tax_category") and pos_profile:
 		party_details["tax_category"] = frappe.get_value("POS Profile", pos_profile, "tax_category")
 
+	if party_type == "Customer" and doctype in ("Sales Order", "Sales Invoice", "Delivery Note"):
+		set_lazada_details(party_details, party.name, doctype)
+
 	return party_details
+
+
+def set_lazada_details(party_details, customer, doctype):
+	lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+	party_details["is_lazada_order"] = int(bool(lazada_customer and customer == lazada_customer))
+	if not party_details["is_lazada_order"]:
+		return
+
+	party_details["naming_series"] = {
+		"Sales Order": "LAZ.###./.YYYY",
+		"Sales Invoice": "LAZ-INV.###./.YYYY",
+		"Delivery Note": "LAZ-.YYYY.-.#####",
+	}[doctype]
+	if doctype == "Delivery Note":
+		party_details["set_target_warehouse"] = frappe.db.get_single_value(
+			"Lazada Settings", "default_warehouse"
+		)
 
 
 def set_address_details(

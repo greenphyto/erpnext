@@ -23,7 +23,7 @@ frappe.ui.form.on("Sales Order", {
         if (frm.doc.docstatus === 1 && frm.doc.is_lazada_order && flt(frm.doc.per_delivered, 6) < 100) {
             frm.add_custom_button(__("Lazada Delivery"), () => {
                 frappe.model.open_mapped_doc({
-                    method: "erpnext.gp_erp.doctype.lazada_delivery.lazada_delivery.LazadaDelivery.make_lazada_delivery",
+                    method: "erpnext.gp_erp.doctype.lazada_delivery.lazada_delivery.make_lazada_delivery",
                     frm: frm,
                 });
             }, __("Create"));

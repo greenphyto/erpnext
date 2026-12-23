@@ -920,6 +920,28 @@ def make_sales_invoice(source_name, target_doc=None, args=None):
 		if args and args.get("merge_taxes"):
 			merge_taxes(source.get("taxes") or [], target)
 
+		# Lazada invoices are billed at the current selling price
+		lazada_customer = frappe.db.get_single_value("Lazada Settings", "lazada_customer")
+		if target.get("is_lazada_order") or (lazada_customer and target.customer == lazada_customer):
+			from erpnext.stock.get_item_details import get_item_price
+
+			for item in target.items:
+				item_price = get_item_price(
+					frappe._dict(
+						{
+							"item_code": item.item_code,
+							"price_list": "Standard Selling",
+							"customer": target.customer,
+							"uom": item.uom,
+							"transaction_date": target.posting_date,
+							"batch_no": item.batch_no,
+						}
+					),
+					item.item_code,
+				)
+				if item_price:
+					item.price_list_rate = item.rate = item_price[0][1]
+
 		target.run_method("calculate_taxes_and_totals")
 
 		# set company address
