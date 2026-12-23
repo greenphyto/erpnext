@@ -6,7 +6,7 @@ from erpnext.accounts.party import get_party_details
 from erpnext.foms.doctype.foms_data_mapping.foms_data_mapping import create_foms_data, make_in_progress, update_data_result, enqueue_foms_job, should_run_now
 from erpnext.manufacturing.doctype.work_order.work_order import make_work_order
 from frappe import _
-from frappe.core.doctype.sync_log.sync_log import update_success, create_log, delete_log
+from frappe.core.doctype.sync_log.sync_log import update_success, create_log, delete_log, set_error
 
 import json, math, re
 from erpnext import get_company_currency, get_default_company
@@ -264,10 +264,12 @@ def sync_controller(doctype, controller):
 			except Exception as e:
 				error = json.dumps({"error": cstr(e), "traceback": frappe.get_traceback()})
 				frappe.db.rollback()
-				frappe.db.set_value("Sync Log", log.name, {"status": "Error", "error": error})
+				# an unreachable FOMS never saw the record, so it costs no retry
+				unreachable = isinstance(e, (ConnectionError, Timeout))
+				set_error(log.name, error, count=not unreachable)
 				frappe.db.commit()
 				# FOMS is unreachable, leave the rest for the next run
-				if isinstance(e, (ConnectionError, Timeout)):
+				if unreachable:
 					break
 		
 		show_progress(i, count)
@@ -821,7 +823,7 @@ def _update_foms_supplier(log, api=None):
 
 	exists = frappe.get_value("Supplier", log.docname)
 	if not exists:
-		frappe.db.set_value("Sync Log", log.name, "status", "Error")
+		set_error(log.name, "Record not found")
 		return
 
 	if log.update_type != "Delete":
@@ -907,7 +909,7 @@ def _update_foms_customer(log, api=None):
 
 	exists = frappe.get_value("Customer", log.docname)
 	if not exists:
-		frappe.db.set_value("Sync Log", log.name, "status", "Error")
+		set_error(log.name, "Record not found")
 		return
 
 	if log.update_type != "Delete":
