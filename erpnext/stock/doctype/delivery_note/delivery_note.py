@@ -941,6 +941,8 @@ def make_sales_invoice(source_name, target_doc=None, args=None):
 				)
 				if item_price:
 					item.price_list_rate = item.rate = item_price[0][1]
+					# or the discount carried over from the Delivery Note brings the old rate back
+					item.discount_percentage = item.discount_amount = item.margin_rate_or_amount = 0
 
 		target.run_method("calculate_taxes_and_totals")
 
