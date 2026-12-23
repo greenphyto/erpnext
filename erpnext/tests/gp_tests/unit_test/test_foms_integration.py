@@ -507,5 +507,39 @@ class TestPackagingIssue(unittest.TestCase):
 		self.assertEqual(len([d for d in doc.required_items if d.is_packaging]), 1)
 
 
+class TestProcessLossRow(unittest.TestCase):
+	"""Finish goods with less than the Work Order qty adds a process loss row, as in v14"""
+
+	def make_entry(self):
+		return frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"purpose": "Manufacture",
+				"items": [
+					{"item_code": "RM", "bom_no": "BOM", "s_warehouse": "WIP", "transfer_qty": 1, "basic_rate": 10, "set_basic_rate_manually": 1},
+					{"item_code": "FG", "t_warehouse": "FG", "transfer_qty": 8, "is_finished_item": 1},
+					{"item_code": "FG", "t_warehouse": "Scrap", "transfer_qty": 2, "is_process_loss": 1},
+				],
+			}
+		)
+
+	def test_loss_row_needs_no_source_warehouse(self):
+		entry = self.make_entry()
+		entry.validate_warehouse()
+		self.assertEqual((entry.items[2].s_warehouse, entry.items[2].t_warehouse), (None, "Scrap"))
+
+	def test_loss_row_shares_the_cost(self):
+		entry = self.make_entry()
+		with patch.object(entry, "set_rate_for_outgoing_items", return_value=10):
+			entry.set_basic_rate()
+		self.assertEqual([d.basic_amount for d in entry.items[1:]], [8, 2])
+
+	def test_loss_row_is_not_added_to_stock(self):
+		entry, entries = self.make_entry(), []
+		with patch.object(entry, "get_sl_entries", side_effect=lambda d, args: frappe._dict(args)):
+			entry.get_sle_for_target_warehouse(entries, entry.items[1])
+		self.assertEqual([d.warehouse for d in entries], ["FG"])
+
+
 if __name__ == "__main__":
 	unittest.main()

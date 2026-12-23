@@ -697,7 +697,7 @@ class StockEntry(StockController):
 
 			if self.purpose == "Manufacture":
 				if has_bom:
-					if d.is_finished_item or d.is_scrap_item:
+					if d.is_finished_item or d.is_scrap_item or d.is_process_loss:
 						d.s_warehouse = None
 						if not d.t_warehouse:
 							frappe.throw(_("Target warehouse is mandatory for row {0}").format(d.idx))
@@ -974,7 +974,9 @@ class StockEntry(StockController):
 		"""
 		# Set rate for outgoing items
 		outgoing_items_cost = self.set_rate_for_outgoing_items(reset_outgoing_rate, raise_error_if_no_rate)
-		finished_item_qty = sum(d.transfer_qty for d in self.items if d.is_finished_item)
+		finished_item_qty = sum(
+			d.transfer_qty for d in self.items if d.is_finished_item or d.is_process_loss
+		)
 
 		items = []
 		# Set basic rate for incoming items
@@ -986,7 +988,7 @@ class StockEntry(StockController):
 				d.basic_rate = 0.0
 				items.append(d.item_code)
 
-			elif d.is_finished_item:
+			elif d.is_finished_item or d.is_process_loss:
 				if self.purpose == "Manufacture":
 					d.basic_rate = self.get_basic_rate_for_manufactured_item(
 						finished_item_qty, outgoing_items_cost
@@ -1641,7 +1643,8 @@ class StockEntry(StockController):
 
 	def get_sle_for_target_warehouse(self, sl_entries, finished_item_row):
 		for d in self.get("items"):
-			if cstr(d.t_warehouse):
+			# a process loss row is booked as attrition cost only, it never becomes stock
+			if cstr(d.t_warehouse) and not cint(d.is_process_loss):
 				sle = self.get_sl_entries(
 					d,
 					{
