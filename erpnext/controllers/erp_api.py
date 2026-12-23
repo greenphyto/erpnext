@@ -26,6 +26,7 @@ from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchas
 from frappe.model.workflow import apply_workflow
 from erpnext.stock.doctype.batch.batch import get_batch_no
 from erpnext.gp_erp.controllers.stock.batch import get_available_batch
+from erpnext.stock.serial_batch_bundle import get_batch_nos
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from frappe.utils.file_manager import save_file, save_url
 from erpnext.foms.doctype.foms_data_mapping.foms_data_mapping import create_foms_data, update_data_result, make_in_progress
@@ -612,6 +613,22 @@ def _update_work_order_operation_status(log_name, ERPWorkOrderID, operationNo, p
 
 	make_in_progress(log.name, commit=1)
 
+	# FOMS can send the same operation twice at the same moment: wait for the other call,
+	# then read the latest Job Card so the materials are issued only once
+	frappe.db.get_value("Work Order", work_order_name, "name", for_update=True)
+	existing_jc = frappe.db.get_value("Job Card", {
+		"work_order": work_order_name,
+		"operation": operationName,
+		"docstatus": 1
+	}, "name", for_update=True)
+	if existing_jc:
+		update_log("Work Order", data_name, "Job Card", existing_jc, name_id=log.name)
+		return {
+			"result": True,
+			"percentage": percentage,
+			"message": "Already updated (se)"
+		}
+
 	# Handle full cancellation (100% scrap)
 	if percentage == 0:
 		close_work_order(work_order=work_order_name, status="Closed")
@@ -1084,37 +1101,40 @@ def create_material_request(
 @frappe.whitelist()
 def create_material_return(data):
 	# logger
-	data = frappe._dict(data)
+	data = frappe._dict(get_data(data))
 	data_name = f"Material Return {data.return_against}"
-	save_log("Material Request", data_name, data, endpoint="create_material_return")
+	save_log("Material Return", data_name, data, endpoint="create_material_return")
 	# create purchase receipt return
 	return_against = frappe.db.get_value("Purchase Receipt", data.return_against)
 	if not return_against:
 		frappe.throw(_(f"Purchase receipt {data.return_against} not found"), frappe.DoesNotExistError)
 
+	if not data.get("items"):
+		frappe.throw(_("Items to return must be set"))
+
 	doc = frappe.get_doc(make_purchase_return(return_against))
 
-	select_items = []
-	for d in data.get("items") or []:
+	return_qty = {}
+	for d in data.get("items"):
 		d = frappe._dict(d)
-		
-		item = None
-		for row in doc.get("items"):
-			if row.item_code == d.item_code and row.uom == get_uom(d.uom) and cstr(d.batch_no)==cstr(row.batch_no):
-				item = row
-				break
+		if flt(d.return_qty) <= 0:
+			frappe.throw(_("Return qty must be more than 0 for item {0}, batch {1}").format(d.item_code, d.batch_no or "-"))
 
-		if item:
-			select_items.append(item)
-			item.qty = flt(d.return_qty) * -1
-			item.received_qty = item.qty
-
+		item = find_return_row(doc, d)
 		if not item:
-			frappe.throw(_(f"Selected item is not found ({d.item_code})"))
-	
-	for row in doc.get("items"):
-		if row not in select_items:
-			doc.remove(row)
+			frappe.throw(_("Item {0} with batch {1} ({2}) is not found in Purchase Receipt {3}").format(
+				d.item_code, d.batch_no or "-", d.uom, return_against
+			))
+
+		# the same batch can be rejected in more than one line
+		return_qty[item] = flt(return_qty.get(item)) + flt(d.return_qty)
+
+	for item, qty in return_qty.items():
+		item.qty = qty * -1
+		item.received_qty = item.qty
+
+	# keep the rejected rows only
+	doc.set("items", list(return_qty))
 
 	doc.save()
 
@@ -1123,6 +1143,25 @@ def create_material_return(data):
 	return {
 		"purchaseReturnNo":doc.name
 	}
+
+def find_return_row(doc, d):
+	uom = get_uom(d.uom)
+	rows = [row for row in doc.get("items") if row.item_code == d.item_code and row.uom == uom]
+	for row in rows:
+		if cstr(row.batch_no) == cstr(d.batch_no) and (row.batch_no or not get_source_bundle(row)):
+			return row
+
+	# since v15 the batch can live only in the Serial and Batch Bundle of the receipt
+	for row in rows:
+		bundle = not row.batch_no and get_source_bundle(row)
+		if bundle and d.batch_no in get_batch_nos(bundle):
+			row.serial_and_batch_bundle = None
+			row.use_serial_batch_fields = 1
+			row.batch_no = d.batch_no
+			return row
+
+def get_source_bundle(row):
+	return frappe.db.get_value("Purchase Receipt Item", row.purchase_receipt_item, "serial_and_batch_bundle")
 	
 @frappe.whitelist()
 def create_update_packaging(data):

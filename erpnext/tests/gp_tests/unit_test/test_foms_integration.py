@@ -312,5 +312,73 @@ class TestFomsProductSync(unittest.TestCase):
 		self.assertEqual(frappe.db.get_value("Item", name, "stock_uom"), "Unit")
 
 
+class TestFomsMaterialReturn(unittest.TestCase):
+	"""GP-091: raw material rejected in FOMS creates a draft purchase return."""
+
+	def setUp(self):
+		from erpnext.controllers import erp_api
+
+		self.erp_api = erp_api
+		self.logs = MagicMock()
+		for name in ("save_log", "update_log"):
+			patcher = patch.object(erp_api, name, getattr(self.logs, name))
+			patcher.start()
+			self.addCleanup(patcher.stop)
+		self.addCleanup(frappe.db.rollback)
+
+		receipt = frappe.db.sql("""
+			select p.name from `tabPurchase Receipt` p
+			join `tabPurchase Receipt Item` i on i.parent = p.name
+			where p.docstatus = 1 and p.is_return = 0 and ifnull(p.per_returned, 0) = 0
+				and ifnull(i.batch_no, '') != ''
+			group by p.name having count(distinct i.batch_no) >= 3
+			order by p.creation desc limit 1
+		""")
+		if not receipt:
+			self.skipTest("no submitted Purchase Receipt with three batches")
+		self.receipt = frappe.get_doc("Purchase Receipt", receipt[0][0])
+		self.rows = [d for d in self.receipt.items if d.batch_no]
+
+	def reject(self, *lines):
+		items = [
+			{"item_code": row.item_code, "uom": row.uom, "batch_no": row.batch_no, "return_qty": qty, **other}
+			for row, qty, other in lines
+		]
+		name = self.erp_api.create_material_return({"return_against": self.receipt.name, "items": items})
+		return frappe.get_doc("Purchase Receipt", name["purchaseReturnNo"])
+
+	def test_only_rejected_batches_are_returned(self):
+		doc = self.reject((self.rows[0], 2, {}), (self.rows[2], 1, {}))
+		self.assertEqual((doc.docstatus, doc.is_return, doc.return_against), (0, 1, self.receipt.name))
+		self.assertEqual(
+			{d.batch_no: d.qty for d in doc.items}, {self.rows[0].batch_no: -2, self.rows[2].batch_no: -1}
+		)
+		# the result must land on the same log that was opened
+		self.assertEqual(self.logs.save_log.call_args[0][:2], self.logs.update_log.call_args[0][:2])
+
+	def test_same_batch_in_two_lines_is_summed(self):
+		doc = self.reject((self.rows[0], 2, {}), (self.rows[0], 1, {}))
+		self.assertEqual([d.qty for d in doc.items], [-3])
+
+	def test_wrong_request_is_rejected(self):
+		row = self.rows[0]
+		for line in ((row, 1, {"batch_no": "NOT-IN-ERP"}), (row, 0, {}), (row, -1, {})):
+			with self.assertRaises(frappe.ValidationError):
+				self.reject(line)
+		with self.assertRaises(frappe.ValidationError):
+			self.reject()
+
+	def test_batch_only_in_bundle(self):
+		row = frappe._dict(item_code="X", uom="Kg", batch_no=None, purchase_receipt_item="R1")
+		doc = frappe._dict(items=[row])
+		line = frappe._dict(item_code="X", uom="kg", batch_no="B1")
+		with patch.object(self.erp_api, "get_source_bundle", return_value="BUNDLE"), patch.object(
+			self.erp_api, "get_batch_nos", return_value={"B1": 1}
+		):
+			self.assertIsNone(self.erp_api.find_return_row(doc, frappe._dict(line, batch_no="")))
+			self.assertIs(self.erp_api.find_return_row(doc, line), row)
+		self.assertEqual((row.batch_no, row.use_serial_batch_fields), ("B1", 1))
+
+
 if __name__ == "__main__":
 	unittest.main()
