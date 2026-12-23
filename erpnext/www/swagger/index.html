@@ -21,6 +21,13 @@
 		SwaggerUIBundle({
 			url: "/assets/erpnext/swagger/api.json",
 			dom_id: '#swagger-ui',
+			// Desk session cookie is sent along, so Frappe requires the CSRF token
+			requestInterceptor: (req) => {
+				if (frappe.csrf_token) {
+					req.headers["X-Frappe-CSRF-Token"] = frappe.csrf_token;
+				}
+				return req;
+			},
 		});
 	});
 </script>
