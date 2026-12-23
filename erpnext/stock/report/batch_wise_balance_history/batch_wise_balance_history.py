@@ -122,6 +122,56 @@ def get_stock_ledger_entries(filters):
 		if filters.get(field):
 			query = query.where(sle[field] == filters.get(field))
 
+	return query.run(as_dict=True) + get_stock_ledger_entries_for_batch_bundle(filters)
+
+
+def get_stock_ledger_entries_for_batch_bundle(filters):
+	"""v15 transactions keep the batch in the Serial and Batch Bundle, not in the Stock Ledger Entry"""
+	sle = frappe.qb.DocType("Stock Ledger Entry")
+	entry = frappe.qb.DocType("Serial and Batch Entry")
+	batch = frappe.qb.DocType("Batch")
+	query = (
+		frappe.qb.from_(sle)
+		.inner_join(entry)
+		.on(entry.parent == sle.serial_and_batch_bundle)
+		.left_join(batch)
+		.on(entry.batch_no == batch.name)
+		.select(
+			sle.item_code,
+			sle.warehouse,
+			entry.batch_no,
+			batch.foms_lot_id,
+			batch.expiry_date,
+			sle.posting_date,
+			fn.Sum(entry.qty).as_("actual_qty"),
+			fn.Sum(entry.stock_value_difference).as_("stock_value"),
+		)
+		.where(
+			(sle.docstatus < 2)
+			& (sle.is_cancelled == 0)
+			& (fn.IfNull(sle.batch_no, "") == "")
+			& (fn.IfNull(entry.batch_no, "") != "")
+			& (sle.posting_date <= filters["to_date"])
+		)
+		.groupby(
+			sle.voucher_no,
+			sle.posting_date,
+			entry.batch_no,
+			batch.foms_lot_id,
+			batch.expiry_date,
+			sle.item_code,
+			sle.warehouse,
+		)
+		.orderby(sle.item_code, sle.warehouse)
+	)
+
+	query = apply_warehouse_filter(query, sle, filters)
+	for field in ["item_code", "company"]:
+		if filters.get(field):
+			query = query.where(sle[field] == filters.get(field))
+	if filters.get("batch_no"):
+		query = query.where(entry.batch_no == filters.get("batch_no"))
+
 	return query.run(as_dict=True)
 
 

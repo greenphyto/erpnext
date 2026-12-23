@@ -426,5 +426,59 @@ class TestFomsMaterialReturn(unittest.TestCase):
 		self.assertEqual((row.batch_no, row.use_serial_batch_fields), ("B1", 1))
 
 
+class TestPackagingIssue(unittest.TestCase):
+	def test_batch_balance_counts_bundles(self):
+		"""v15 keeps batches in the Serial and Batch Bundle: the balance must include them"""
+		from erpnext.stock.doctype.batch.batch import get_batch_qty
+		from erpnext.stock.report.batch_wise_balance_history.batch_wise_balance_history import (
+			get_item_warehouse_batch_map,
+		)
+
+		row = frappe.db.sql(
+			"""select s.item_code, s.warehouse, s.company, e.batch_no
+			from `tabStock Ledger Entry` s
+			inner join `tabSerial and Batch Entry` e on e.parent = s.serial_and_batch_bundle
+			where s.is_cancelled = 0 and s.actual_qty < 0 and ifnull(e.batch_no, '') != ''
+			order by s.creation desc limit 1""",
+			as_dict=True,
+		)
+		if not row:
+			self.skipTest("no batch issued through a bundle")
+		row = row[0]
+		filters = frappe._dict(
+			company=row.company, item_code=row.item_code, from_date="2000-01-01", to_date="2099-12-31"
+		)
+		balance = get_item_warehouse_batch_map(filters, 4)[row.item_code][row.warehouse][row.batch_no].bal_qty
+		self.assertAlmostEqual(
+			balance, get_batch_qty(row.batch_no, row.warehouse, for_stock_levels=True, ignore_reserved_stock=True), 3
+		)
+
+	def test_validate_replaces_packaging_rows(self):
+		"""validate runs on save and on submit: the packaging must stay one row"""
+		name = frappe.db.get_value("Work Order Item", {"is_packaging": 1, "docstatus": 1}, "parent")
+		if not name:
+			self.skipTest("no Work Order with packaging")
+		doc = frappe.copy_doc(frappe.get_doc("Work Order", name))
+		doc.sales_order_no = doc.request_no = ""
+		doc.set("required_items", [d for d in doc.required_items if not d.is_packaging])
+
+		def add_packaging():
+			doc.append("required_items", {"item_code": "TEST-PACK", "required_qty": 1, "is_packaging": 1})
+
+		skip = (
+			"validate_production_item validate_sales_order set_default_warehouse validate_warehouse_belongs_to_company "
+			"check_wip_warehouse_skip get_workstation_cost calculate_operating_cost validate_qty validate_transfer_against "
+			"validate_operation_time get_status validate_workstation_type reset_use_multi_level_bom set_warehouses "
+			"set_packet_size set_required_items validate_non_stock_items set_is_salad_item"
+		).split()
+		doc.bom_no = None
+		for method in skip:
+			setattr(doc, method, MagicMock())
+		doc.get_packaging_from_order = add_packaging
+		doc.validate()
+		doc.validate()
+		self.assertEqual(len([d for d in doc.required_items if d.is_packaging]), 1)
+
+
 if __name__ == "__main__":
 	unittest.main()

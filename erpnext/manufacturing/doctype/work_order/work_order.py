@@ -190,6 +190,8 @@ class WorkOrder(Document):
 
 		self.set_packet_size()
 		self.set_required_items(reset_only_qty=len(self.get("required_items")))
+		# validate runs on every save and on submit: replace the packaging rows, do not add them again
+		self.set("required_items", [d for d in self.required_items if not d.is_packaging])
 		self.get_packaging_from_order()
 		self.validate_non_stock_items()
 		self.set_is_salad_item()

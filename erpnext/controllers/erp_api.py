@@ -456,14 +456,22 @@ def make_stock_entry_with_materials(wo_doc, job_card_name, materials, wip_wareho
 	# Add packaging items if operation is Harvesting
 	if se.operation == "Harvesting":
 		packaging_cost_center = frappe.get_value("Company", se.company, "cost_center_for_packing")
+		used = {}
 		for d in wo_doc.required_items:
 			if not d.is_packaging:
 				continue
 
 			# Find batch with required qty
-			batch_info = get_available_batch(d.item_code, d.required_qty)
+			# less what the rows above already take from that batch
+			batch_info = [
+				b
+				for b in get_available_batch(d.item_code, d.required_qty)
+				if b.qty - used.get((b.warehouse, b.batch_id), 0) >= flt(d.required_qty)
+			]
 			if not batch_info:
 				continue  # skip if not available
+			batch_key = (batch_info[0].warehouse, batch_info[0].batch_id)
+			used[batch_key] = used.get(batch_key, 0) + flt(d.required_qty)
 
 			pack_row = se.append("items")
 			pack_row.item_code = d.item_code
