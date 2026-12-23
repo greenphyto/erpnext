@@ -1,4 +1,4 @@
-import frappe, json, erpnext, math
+import frappe, json, erpnext, math, random, time
 from six import string_types
 from frappe.utils import flt, now_datetime, cint, getdate, cstr, get_datetime, add_days, nowtime, today
 from erpnext.controllers.foms import (
@@ -174,14 +174,21 @@ def save_log(doctype, data_name, raw_data, reopen=False, now=False, endpoint="")
 	if frappe.conf.testing_site:
 		now = 1
 		
-	return frappe.enqueue("erpnext.foms.doctype.foms_data_mapping.foms_data_mapping.create_foms_data",
-		data_type=doctype, 
-		data_name=data_name,
-		raw=raw_data,
-		reopen=reopen,
-		now=now,
-		endpoint=endpoint
-	)
+	for attempt in range(5):
+		log = frappe.enqueue("erpnext.foms.doctype.foms_data_mapping.foms_data_mapping.create_foms_data",
+			data_type=doctype, 
+			data_name=data_name,
+			raw=raw_data,
+			reopen=reopen,
+			now=now,
+			endpoint=endpoint
+		)
+		if not (now and log and log.flags.save_conflict):
+			return log
+		# the log is the first write of a request, so start again with a fresh read
+		frappe.db.rollback()
+
+	raise frappe.QueryDeadlockError(f"FOMS log {data_name} is still being written by other requests")
 
 def update_log(doctype, data_name, result_doctype, result, now=False, name_id=None):
 	if now:
@@ -577,7 +584,26 @@ def update_work_order_operation_status(operationNo, percentage=0, rawMaterials=[
 			"message":"Scheduled"
 		}
 	else:
-		return _update_work_order_operation_status(log_res.name, ERPWorkOrderID, operationNo, percentage, rawMaterials)
+		return post_work_order_operation(log_res.name, ERPWorkOrderID, operationNo, percentage, rawMaterials)
+
+def post_work_order_operation(log_name, ERPWorkOrderID, operationNo, percentage, rawMaterials, max_attempts=5):
+	"""Post one operation. Lots that use the same materials at the same moment conflict in the
+	database: post again from a fresh read. Any other error marks the log Failed, because a log
+	that stays In Progress makes the next call from FOMS be ignored."""
+	for attempt in range(1, max_attempts + 1):
+		try:
+			result = _update_work_order_operation_status(
+				log_name, ERPWorkOrderID, operationNo, percentage, rawMaterials
+			)
+			frappe.db.commit()
+			return result
+		except Exception as e:
+			frappe.db.rollback()
+			if isinstance(e, frappe.QueryDeadlockError) and attempt < max_attempts:
+				time.sleep(random.uniform(0.1, 0.5) * attempt)
+				continue
+			mark_failed(log_name, error_message=str(e), commit=True)
+			raise
 
 from erpnext.manufacturing.doctype.work_order.work_order import close_work_order, make_scrap_materials
 def _update_work_order_operation_status(log_name, ERPWorkOrderID, operationNo, percentage, rawMaterials):
@@ -756,7 +782,7 @@ def run_pending_harvesting_transfer():
 	# save traceback and print after end of looping
 	errors = []
 
-	data = frappe.db.sql("select name,data_name, raw_data from `tabFOMS Data Mapping` where status in ('Unknown', 'In Progress') and data_type = 'Work Order' and created_on between %s and %s ", (old_month, end_range), as_dict=1)
+	data = frappe.db.sql("select name,data_name, raw_data from `tabFOMS Data Mapping` where status in ('Unknown', 'In Progress', 'Failed') and data_type = 'Work Order' and created_on between %s and %s ", (old_month, end_range), as_dict=1)
 	for d in data:
 		data = json.loads(d.raw_data)
 

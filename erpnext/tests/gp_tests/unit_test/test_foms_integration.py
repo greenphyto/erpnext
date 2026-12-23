@@ -57,6 +57,52 @@ class TestFomsLogConflict(unittest.TestCase):
 		for method in (None, "erpnext.controllers.erp_api.run_pending_harvesting_transfer"):
 			self.assertRaises(frappe.QueryDeadlockError, self.run_with_conflict, method, frappe.QueryDeadlockError)
 
+	def test_new_log_job_is_retried(self):
+		from erpnext.foms.doctype.foms_data_mapping import foms_data_mapping as mapping
+
+		frappe.local.job = frappe._dict(method=self.METHOD.replace("update_data_result", "create_foms_data"))
+		with patch.object(mapping.FOMSDataMapping, "save", side_effect=frappe.QueryDeadlockError):
+			self.assertRaises(
+				frappe.RetryBackgroundJobError, mapping.create_foms_data, "Work Order", "TEST-CONFLICT", {}
+			)
+
+	def test_request_never_continues_without_a_log(self):
+		from erpnext.controllers import erp_api
+		from erpnext.foms.doctype.foms_data_mapping.foms_data_mapping import FOMSDataMapping
+
+		frappe.local.job = None
+		conflict = frappe.QueryDeadlockError
+		with patch.object(frappe.db, "rollback") as rollback:
+			with patch.object(FOMSDataMapping, "save", side_effect=[conflict, conflict, None]):
+				log = erp_api.save_log("Work Order", "TEST-CONFLICT", {}, now=1)
+			self.assertFalse(log.flags.save_conflict)
+			self.assertEqual(rollback.call_count, 2)
+
+			with patch.object(FOMSDataMapping, "save", side_effect=conflict):
+				self.assertRaises(conflict, erp_api.save_log, "Work Order", "TEST-CONFLICT", {}, now=1)
+
+	def post_operation(self, side_effect):
+		from erpnext.controllers import erp_api
+
+		with patch.object(erp_api, "_update_work_order_operation_status", side_effect=side_effect) as post, patch.object(
+			erp_api, "mark_failed"
+		) as failed, patch.object(erp_api.time, "sleep"), patch.object(frappe.db, "commit"), patch.object(
+			frappe.db, "rollback"
+		):
+			try:
+				result = erp_api.post_work_order_operation("LOG", "WO", 1, 100, [])
+			except Exception as e:
+				result = type(e)
+		return result, post.call_count, failed.call_count
+
+	def test_operation_is_posted_again_after_a_conflict(self):
+		conflict = frappe.QueryDeadlockError
+		self.assertEqual(self.post_operation([conflict, conflict, "ok"]), ("ok", 3, 0))
+		self.assertEqual(self.post_operation(conflict), (conflict, 5, 1))
+
+	def test_operation_error_is_not_left_in_progress(self):
+		self.assertEqual(self.post_operation(frappe.ValidationError), (frappe.ValidationError, 1, 1))
+
 
 class TestMaterialRequestRateCheck(unittest.TestCase):
 	def test_item_without_rate_does_not_stop_the_check(self):

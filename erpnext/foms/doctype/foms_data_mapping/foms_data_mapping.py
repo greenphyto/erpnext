@@ -57,10 +57,21 @@ def create_foms_data(data_type, data_name, raw, reopen=False, endpoint=""):
 
 	try:
 		doc.save()
-	except:
+	except (frappe.QueryDeadlockError, frappe.TimestampMismatchError):
+		# another request wrote the same series or log at the same moment
+		if is_running_as_job("create_foms_data"):
+			raise frappe.RetryBackgroundJobError
+		doc.flags.save_conflict = True
+	except Exception:
 		pass
 
 	return doc
+
+
+def is_running_as_job(function_name):
+	"""True only when that function is the background job itself: a retry rolls back the whole job."""
+	job = getattr(frappe.local, "job", None)
+	return bool(job and str(job.get("method")).endswith(f"foms_data_mapping.{function_name}"))
 
 def make_in_progress(log_name, inprogress=True, commit=False):
 	frappe.db.set_value("FOMS Data Mapping", log_name, "status", "In Progress" if inprogress else "Unknown")
@@ -74,8 +85,7 @@ def update_data_result(data_type, data_name, result_name, result_doctype="", nam
 	except (frappe.QueryDeadlockError, frappe.TimestampMismatchError):
 		# create_foms_data can write the same log at the same moment in another worker.
 		# Retry only when this function is the job itself: a retry rolls back the whole job.
-		job = getattr(frappe.local, "job", None)
-		if job and str(job.get("method")).endswith("foms_data_mapping.update_data_result"):
+		if is_running_as_job("update_data_result"):
 			raise frappe.RetryBackgroundJobError
 		raise
 
