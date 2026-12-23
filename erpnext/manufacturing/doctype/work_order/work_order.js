@@ -324,7 +324,9 @@ frappe.ui.form.on("Work Order", {
 						${warningLink}
 					</div>`;
 
-				let section = frm.dashboard.add_section(html, __("Foms Status"));
+				// two quick refreshes give two answers: show only the latest
+				frm.dashboard.parent.find(".foms-status").remove();
+				let section = frm.dashboard.add_section(html, __("Foms Status"), "custom foms-status");
 				frm.dashboard.progress_area.wrapper.after(section.parent());
 			},
 		});
