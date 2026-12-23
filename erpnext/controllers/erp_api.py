@@ -274,7 +274,8 @@ def create_work_order(fomsWorkOrderID, fomsLotID, productID, salesOrderNo, qty, 
 		"sales_order_no":salesOrderNo
 	})
 
-	doc = _create_work_order(log, item_code, bom_no, qty, gross_weight, submit, return_doc=1, args={
+	frappe.db.commit() # keep the log when the Work Order is tried again
+	doc = retry_on_conflict(_create_work_order, log, item_code, bom_no, qty, gross_weight, submit, return_doc=1, args={
 		"use_rate_from_bom":0
 	}, company=company,
 		repeatHarvestGroupID=cint(repeatHarvestGroupID) if repeatHarvestGroupID else None,
@@ -622,6 +623,18 @@ def post_work_order_operation(log_name, ERPWorkOrderID, operationNo, percentage,
 
 def post_work_order_finish_goods(log_name, **kwargs):
 	return run_foms_posting(_submit_work_order_finish_goods, log_name, log_name=log_name, **kwargs)
+
+def retry_on_conflict(method, *args, max_attempts=5, **kwargs):
+	"""Run again from a fresh read when another lot changed the same records (e.g. the stock
+	of a shared material) at the same moment. A retry rolls back everything not yet committed."""
+	for attempt in range(1, max_attempts + 1):
+		try:
+			return method(*args, **kwargs)
+		except frappe.QueryDeadlockError:
+			frappe.db.rollback()
+			if attempt == max_attempts:
+				raise
+			time.sleep(random.uniform(0.1, 0.5) * attempt)
 
 def run_foms_posting(method, foms_log, max_attempts=5, **kwargs):
 	"""Run one FOMS posting in its own transaction. Lots that use the same materials at the same

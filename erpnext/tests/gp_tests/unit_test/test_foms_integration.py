@@ -104,6 +104,23 @@ class TestFomsLogConflict(unittest.TestCase):
 	def test_operation_error_is_not_left_in_progress(self):
 		self.assertEqual(self.post_operation(frappe.ValidationError), (frappe.ValidationError, 1, 1))
 
+	def test_work_order_creation_is_retried_on_conflict(self):
+		from erpnext.controllers import erp_api
+
+		with patch.object(erp_api.time, "sleep"), patch.object(frappe.db, "rollback") as rollback:
+			method = MagicMock(side_effect=[frappe.QueryDeadlockError, "WO"])
+			self.assertEqual(erp_api.retry_on_conflict(method, 1, submit=1), "WO")
+			method.assert_called_with(1, submit=1)
+			self.assertEqual(rollback.call_count, 1)
+
+			with self.assertRaises(frappe.QueryDeadlockError):
+				erp_api.retry_on_conflict(MagicMock(side_effect=frappe.QueryDeadlockError))
+
+			method = MagicMock(side_effect=frappe.ValidationError)
+			with self.assertRaises(frappe.ValidationError):
+				erp_api.retry_on_conflict(method)
+			self.assertEqual(method.call_count, 1)
+
 	def test_operation_that_must_wait_is_retried_by_the_scheduler(self):
 		wait = {"result": False, "error": "Operation 2 should be complete first."}
 		self.assertEqual(self.post_operation([wait]), (wait, 1, 1))
