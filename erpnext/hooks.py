@@ -962,4 +962,5 @@ sync_log_method = {
     9: "erpnext.controllers.foms._sync_delivery_note2",
     10: "erpnext.controllers.foms._update_foms_forecast",
     11: "erpnext.controllers.foms.update_stock_entry",
+    12: "erpnext.controllers.foms._update_raw_material_status",
 }

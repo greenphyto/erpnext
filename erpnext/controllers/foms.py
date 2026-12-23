@@ -15,6 +15,7 @@ from erpnext.stock import get_warehouse_account_map, get_item_account
 from erpnext.stock.doctype.batch.batch import get_batch_qty, get_batches, make_batch
 from erpnext.stock.serial_batch_bundle import get_batch_nos
 from frappe.utils import strip_html_tags
+from requests.exceptions import ConnectionError, Timeout
 
 
 """
@@ -77,6 +78,7 @@ METHOD_MAP = {
 	"Delivery Note":9,
 	"Request":10,
 	"Stock Entry":11,
+	"Batch":12,
 }
 
 UOM_KG_CONVERTION = {
@@ -255,7 +257,18 @@ def sync_controller(doctype, controller):
 	for log in logs:
 		# create new if not have
 		if log.update_type == "Update":
-			controller(log, api=None)
+			try:
+				controller(log, api=None)
+				# keep what already reached FOMS, or it is sent again on the next run
+				frappe.db.commit()
+			except Exception as e:
+				error = json.dumps({"error": cstr(e), "traceback": frappe.get_traceback()})
+				frappe.db.rollback()
+				frappe.db.set_value("Sync Log", log.name, {"status": "Error", "error": error})
+				frappe.db.commit()
+				# FOMS is unreachable, leave the rest for the next run
+				if isinstance(e, (ConnectionError, Timeout)):
+					break
 		
 		show_progress(i, count)
 		i+=1
