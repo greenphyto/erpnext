@@ -26,6 +26,7 @@ jobs:
         script: |
           cd /home/gpadmin/greenphyto/greenphyto_erpnext_15_build/frappe_docker/
           docker compose -p frappe -f compose.custom.yaml down
+          docker builder prune -af
           docker build --no-cache --build-arg=FRAPPE_PATH=https://github.com/greenphyto/frappe --build-arg=FRAPPE_BRANCH=version-15-greenphyto --secret=id=apps_json,src=apps.json --tag=gp_custom:16 --file=images/custom/Containerfile .
           docker compose -p frappe -f compose.custom.yaml up -d
           echo 'upload finished'
