@@ -121,6 +121,27 @@ class TestFomsLogConflict(unittest.TestCase):
 				erp_api.retry_on_conflict(method)
 			self.assertEqual(method.call_count, 1)
 
+	def test_turn_ends_after_the_transaction(self):
+		"""the next lot must start reading after this one is committed or rolled back"""
+		from erpnext.controllers import erp_api
+
+		steps = []
+
+		def sql(query, *args):
+			steps.append("lock" if "get_lock" in query else "release")
+			return [[1]]
+
+		with patch.object(frappe.db, "sql", side_effect=sql), patch.object(
+			frappe.db, "commit", side_effect=lambda: steps.append("commit")
+		), patch.object(frappe.db, "rollback", side_effect=lambda: steps.append("rollback")):
+			erp_api.retry_on_conflict(lambda: steps.append("post"))
+			self.assertEqual(steps, ["commit", "lock", "post", "commit", "release"])
+
+			steps.clear()
+			with self.assertRaises(frappe.ValidationError):
+				erp_api.retry_on_conflict(MagicMock(side_effect=frappe.ValidationError))
+			self.assertEqual(steps, ["commit", "lock", "rollback", "release"])
+
 	def test_operation_that_must_wait_is_retried_by_the_scheduler(self):
 		wait = {"result": False, "error": "Operation 2 should be complete first."}
 		self.assertEqual(self.post_operation([wait]), (wait, 1, 1))

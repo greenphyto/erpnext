@@ -30,6 +30,7 @@ from erpnext.stock.serial_batch_bundle import get_batch_nos
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from frappe.utils.file_manager import save_file, save_url
 from erpnext.foms.doctype.foms_data_mapping.foms_data_mapping import create_foms_data, update_data_result, make_in_progress, enqueue_foms_job, mark_failed, is_in_progress, should_run_now, reclaim_stale_in_progress
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from erpnext.stock.utils import get_default_warehouse
 from erpnext.stock.stock_ledger import get_valuation_rate
@@ -274,7 +275,6 @@ def create_work_order(fomsWorkOrderID, fomsLotID, productID, salesOrderNo, qty, 
 		"sales_order_no":salesOrderNo
 	})
 
-	frappe.db.commit() # keep the log when the Work Order is tried again
 	doc = retry_on_conflict(_create_work_order, log, item_code, bom_no, qty, gross_weight, submit, return_doc=1, args={
 		"use_rate_from_bom":0
 	}, company=company,
@@ -624,14 +624,34 @@ def post_work_order_operation(log_name, ERPWorkOrderID, operationNo, percentage,
 def post_work_order_finish_goods(log_name, **kwargs):
 	return run_foms_posting(_submit_work_order_finish_goods, log_name, log_name=log_name, **kwargs)
 
+@contextmanager
+def foms_stock_queue(timeout=30):
+	"""Let FOMS postings that change stock take turns. Lots use the same materials, and the
+	database refuses a write when another lot changed the same stock in the meantime. After
+	the timeout the posting continues without its turn; the retry then handles a conflict."""
+	name = f"foms-stock-{frappe.conf.db_name}"[:64]
+	frappe.db.commit() # the turn must start with a fresh read
+	locked = frappe.db.sql("select get_lock(%s, %s)", (name, timeout))[0][0]
+	try:
+		yield
+	finally:
+		if locked:
+			frappe.db.sql("select release_lock(%s)", name)
+
 def retry_on_conflict(method, *args, max_attempts=5, **kwargs):
-	"""Run again from a fresh read when another lot changed the same records (e.g. the stock
-	of a shared material) at the same moment. A retry rolls back everything not yet committed."""
+	"""Run and commit. Run again from a fresh read when another transaction changed the same
+	records at the same moment."""
 	for attempt in range(1, max_attempts + 1):
 		try:
-			return method(*args, **kwargs)
+			with foms_stock_queue():
+				try:
+					result = method(*args, **kwargs)
+					frappe.db.commit()
+					return result
+				except Exception:
+					frappe.db.rollback() # before the next lot gets its turn
+					raise
 		except frappe.QueryDeadlockError:
-			frappe.db.rollback()
 			if attempt == max_attempts:
 				raise
 			time.sleep(random.uniform(0.1, 0.5) * attempt)
@@ -641,20 +661,17 @@ def run_foms_posting(method, foms_log, max_attempts=5, **kwargs):
 	moment conflict in the database: post again from a fresh read. Anything else that is not
 	posted marks the log Failed, because a log that stays In Progress is ignored by the next
 	call from FOMS and by the scheduler."""
-	for attempt in range(1, max_attempts + 1):
-		try:
-			result = method(**kwargs)
-			if result and result.get("result") is False:
-				mark_failed(foms_log, error_message=result.get("error"))
-			frappe.db.commit()
-			return result
-		except Exception as e:
-			frappe.db.rollback()
-			if isinstance(e, frappe.QueryDeadlockError) and attempt < max_attempts:
-				time.sleep(random.uniform(0.1, 0.5) * attempt)
-				continue
-			mark_failed(foms_log, error_message=str(e), commit=True)
-			raise
+	def post():
+		result = method(**kwargs)
+		if result and result.get("result") is False:
+			mark_failed(foms_log, error_message=result.get("error"))
+		return result
+
+	try:
+		return retry_on_conflict(post, max_attempts=max_attempts)
+	except Exception as e:
+		mark_failed(foms_log, error_message=str(e), commit=True)
+		raise
 
 from erpnext.manufacturing.doctype.work_order.work_order import close_work_order, make_scrap_materials
 def _update_work_order_operation_status(log_name, ERPWorkOrderID, operationNo, percentage, rawMaterials):
