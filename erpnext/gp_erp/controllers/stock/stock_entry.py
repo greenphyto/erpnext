@@ -5,6 +5,7 @@ from frappe.utils import cint, cstr, flt, getdate, get_link_to_form
 import erpnext
 from erpnext.stock.doctype.stock_entry.stock_entry import StockEntry
 from erpnext.stock.doctype.batch.batch import get_batch_qty
+from erpnext.stock.serial_batch_bundle import get_batch_nos
 from erpnext.gp_erp.controllers.stock.stock_controller import StockControllerGP
 
 
@@ -56,17 +57,25 @@ class StockEntryGP(StockEntry, StockControllerGP):
         )
         if enable_split:
             for d in self.get("items"):
-                if not d.batch_no:
-                    continue
                 if d.consignment_request:
                     continue
-                batch_source_qty = get_batch_qty(d.batch_no, d.s_warehouse, d.item_code)
-                if d.transfer_qty < batch_source_qty:
-                    frappe.throw(
-                        _(
-                            f"Row {d.idx}, Cannot move stock partially for batch {d.batch_no}, you can only move all qty as {batch_source_qty} {d.uom}"
-                        )
+                # since v15 the batch can live in the bundle instead of the row
+                if d.batch_no:
+                    moved = {d.batch_no: d.transfer_qty}
+                else:
+                    entries = get_batch_nos(d.serial_and_batch_bundle)
+                    moved = {batch: abs(flt(e.qty)) for batch, e in entries.items()}
+
+                for batch_no, qty in moved.items():
+                    batch_source_qty = get_batch_qty(
+                        batch_no, d.s_warehouse, d.item_code, for_stock_levels=True, ignore_reserved_stock=True
                     )
+                    if flt(qty, 6) < flt(batch_source_qty, 6):
+                        frappe.throw(
+                            _(
+                                f"Row {d.idx}, Cannot move stock partially for batch {batch_no}, you can only move all qty as {batch_source_qty} {d.stock_uom}"
+                            )
+                        )
 
     def calculate_wip_operation_cost(self):
         total_cost = 0

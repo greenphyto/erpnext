@@ -609,32 +609,35 @@ def _update_stock_entry_receipt(log, api=None):
 
 	# find overide
 	for d in doc.get("items"):
-		batch_foms_id = cint(frappe.get_value("Batch", d.batch_no, "foms_id"))
-		
-		expiry_date = frappe.get_value("Batch", d.batch_no, "expiry_date")
-		warehouse_id = cint(frappe.get_value("Warehouse", d.t_warehouse, "foms_id"))
-		supplier_id = cint(frappe.get_value("Supplier", doc.from_supplier, "foms_id"))
-		raw_id = cint(frappe.get_value("Item", d.item_code, "foms_raw_id"))
+		entries = {} if d.batch_no else get_batch_nos(d.serial_and_batch_bundle)
+		for batch_no in get_receipt_row_batches(d):
+			batch_foms_id = cint(frappe.get_value("Batch", batch_no, "foms_id"))
 
-		qty = d.stock_qty
+			expiry_date = frappe.get_value("Batch", batch_no, "expiry_date")
+			warehouse_id = cint(frappe.get_value("Warehouse", d.t_warehouse, "foms_id"))
+			supplier_id = cint(frappe.get_value("Supplier", doc.from_supplier, "foms_id"))
+			raw_id = cint(frappe.get_value("Item", d.item_code, "foms_raw_id"))
 
-		# need convert current PR receive to item default
-		data = {
-			"id": batch_foms_id,
-			"rawMaterialId": raw_id,
-			"batchRefNo": d.batch_no,
-			"dateOfCreation": doc.creation,
-			"expiryDate": add_days( getdate(expiry_date), -1),
-			"warehouseId": warehouse_id,
-			"supplierId": supplier_id,
-			"quantity": qty
-		}
+			# a bundle can hold several batches, each with its own share of the row
+			qty = abs(flt(entries[batch_no].qty)) if len(entries) > 1 else d.transfer_qty
 
-		api.log = log  # working with log
-		res = api.update_raw_material_receipt(data)
-		if res:
-			frappe.db.set_value("Batch", d.batch_no, "foms_id", res.get('id'))
-			frappe.db.set_value("Batch", d.batch_no, "foms_name", res.get('batchRefNo'))
+			# need convert current PR receive to item default
+			data = {
+				"id": batch_foms_id,
+				"rawMaterialId": raw_id,
+				"batchRefNo": batch_no,
+				"dateOfCreation": doc.creation,
+				"expiryDate": add_days( getdate(expiry_date), -1),
+				"warehouseId": warehouse_id,
+				"supplierId": supplier_id,
+				"quantity": qty
+			}
+
+			api.log = log  # working with log
+			res = api.update_raw_material_receipt(data)
+			if res:
+				frappe.db.set_value("Batch", batch_no, "foms_id", res.get('id'))
+				frappe.db.set_value("Batch", batch_no, "foms_name", res.get('batchRefNo'))
 
 # erpnext.controllers.foms.push_batch
 def push_batch():
