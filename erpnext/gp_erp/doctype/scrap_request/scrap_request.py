@@ -6,6 +6,7 @@ import re
 import frappe
 from frappe.model.document import Document
 from frappe.desk.reportview import get_filters_cond, get_match_cond
+from frappe.query_builder.functions import Sum
 from frappe.utils import getdate, add_days, cint, flt
 from erpnext.stock.doctype.batch.batch import get_batch_qty
 from erpnext.stock.get_item_details import get_conversion_factor
@@ -18,6 +19,53 @@ def get_company_scrap_account(company, fieldname):
 	return frappe.db.get_value("Company", company, fieldname) or frappe.db.get_single_value(
 		"Stock Settings", fieldname
 	)
+
+
+def get_batch_balances(item_group, wip_warehouses):
+	# batch stock per warehouse outside WIP. v15 keeps the batch in the Serial and
+	# Batch Bundle, only older ledger rows have batch_no on the ledger itself
+	sle = frappe.qb.DocType("Stock Ledger Entry")
+	entry = frappe.qb.DocType("Serial and Batch Entry")
+
+	sources = [
+		(frappe.qb.from_(sle), sle.batch_no, sle.actual_qty,
+			sle.serial_and_batch_bundle.isnull() | (sle.serial_and_batch_bundle == "")),
+		(frappe.qb.from_(sle).join(entry).on(entry.parent == sle.serial_and_batch_bundle), entry.batch_no, entry.qty,
+			sle.serial_and_batch_bundle != ""),
+	]
+
+	balances = {}
+	for query, batch_no, qty, condition in sources:
+		query = (
+			query.select(batch_no.as_("batch"), sle.warehouse, sle.company, Sum(qty).as_("batch_qty"))
+			.where((sle.is_cancelled == 0) & (batch_no != "") & condition)
+			.groupby(batch_no, sle.warehouse, sle.company)
+		)
+		if wip_warehouses:
+			query = query.where(sle.warehouse.notin(wip_warehouses))
+		for d in query.run(as_dict=1):
+			key = (d.batch, d.warehouse, d.company)
+			if key in balances:
+				balances[key].batch_qty += d.batch_qty
+			else:
+				balances[key] = d
+
+	data = [d for d in balances.values() if flt(d.batch_qty, 7) > 0]
+	if not data:
+		return []
+
+	batch = frappe.qb.DocType("Batch")
+	item = frappe.qb.DocType("Item")
+	info = {
+		d.batch: d
+		for d in (
+			frappe.qb.from_(batch)
+			.join(item).on(item.name == batch.item)
+			.select(batch.name.as_("batch"), batch.item, batch.expiry_date, item.stock_uom.as_("uom"), item.rnd_item)
+			.where(batch.name.isin(list({d.batch for d in data})) & (item.item_group == item_group))
+		).run(as_dict=1)
+	}
+	return [frappe._dict(d, **info[d.batch]) for d in data if d.batch in info]
 
 
 class ScrapRequest(Document):
@@ -35,7 +83,7 @@ class ScrapRequest(Document):
 			qty = (
 				sum(
 					flt(d.get("qty"), 7)
-					for d in get_batch_qty(row.batch)
+					for d in get_batch_qty(row.batch, for_stock_levels=True, ignore_reserved_stock=True)
 					if d.get("warehouse") not in wip_warehouse
 				)
 				if row.batch
@@ -173,7 +221,7 @@ def get_current_batch_qty(batch):
 	wip_warehouse = get_wip_warehouse()
 	return sum(
 		flt(d.get("qty"), 7)
-		for d in get_batch_qty(batch)
+		for d in get_batch_qty(batch, for_stock_levels=True, ignore_reserved_stock=True)
 		if d.get("warehouse") not in wip_warehouse
 	)
 
@@ -187,37 +235,7 @@ def collect_expired_items():
 	
 	wip_warehouse = get_wip_warehouse()
 
-	# get data
-	# only residual batch qty on non WIP warehouse
-	data = frappe.db.sql("""
-		SELECT 
-			*
-		FROM
-			(SELECT 
-				sle.batch_no AS batch,
-					b.item,
-					sle.warehouse,
-					sle.company,
-					SUM(sle.actual_qty) AS batch_qty,
-					b.expiry_date,
-					i.stock_uom AS uom,
-					MAX(i.rnd_item) AS rnd_item
-			FROM
-				`tabStock Ledger Entry` sle
-			LEFT JOIN `tabBatch` b ON b.name = sle.batch_no
-			LEFT JOIN `tabItem` i ON i.name = b.item
-			WHERE
-				sle.is_cancelled = 0
-					AND sle.batch_no IS NOT NULL
-					AND sle.batch_no != ''
-					AND sle.warehouse NOT IN %(wh)s
-					AND i.item_group = 'Raw Material'
-			GROUP BY sle.batch_no , sle.warehouse
-			ORDER BY sle.modified ASC) a
-		WHERE
-			a.batch_qty > 0
-			AND a.batch_qty < 1
-	""", {"wh":wip_warehouse}, as_dict=1, debug=0)
+	data = [d for d in get_batch_balances("Raw Material", wip_warehouse) if flt(d.batch_qty, 7) < 1]
 
 	if not data:
 		return
@@ -293,34 +311,10 @@ def collect_expired_product(date=""):
 	# warehouse -> company -> stock settings is applied per row below
 	use_date = base_date
 
-	# get data
-	# only get expired batch on batch qty non WIP warehouse
-	data = frappe.db.sql("""
-		SELECT 
-			*
-		FROM
-			(SELECT 
-				sle.batch_no AS batch, b.item,
-					sle.warehouse,
-					SUM(sle.actual_qty) AS batch_qty,
-					b.expiry_date,
-					sle.company,
-					sle.stock_uom as uom
-			FROM
-				`tabStock Ledger Entry` sle
-			LEFT JOIN `tabBatch` b ON b.name = sle.batch_no
-			WHERE
-				sle.is_cancelled = 0
-					AND sle.batch_no IS NOT NULL
-					AND sle.batch_no != ''
-					AND sle.warehouse NOT IN %(wh)s
-					AND b.expiry_date <= %(exp)s
-					AND b.item_group = 'Products'
-			GROUP BY sle.batch_no , sle.warehouse
-			ORDER BY sle.company, b.expiry_date ASC) a
-		WHERE
-			a.batch_qty > 0
-	""", {"wh":wip_warehouse, "exp":use_date}, as_dict=1, debug=0)
+	data = [
+		d for d in get_batch_balances("Products", wip_warehouse)
+		if d.expiry_date and getdate(d.expiry_date) <= use_date
+	]
 
 	# effective gap per row: warehouse -> company -> stock settings (0 falls through)
 	warehouse_gaps = {}
@@ -339,19 +333,6 @@ def collect_expired_product(date=""):
 
 	if not data:
 		return
-	# guard against the same batch being scrapped twice by an overlapping/
-	# repeated run (e.g. scheduler + a manual run close together)
-	already_scrapped = set(
-		frappe.db.sql(
-			"""
-			SELECT DISTINCT sed.item_code, sed.batch_no
-			FROM `tabStock Entry Detail` sed
-			JOIN `tabStock Entry` se ON se.name = sed.parent
-			WHERE se.request_no = 'Expired Product' AND se.docstatus = 1
-			"""
-		)
-	)
-
 	max_items = cint(frappe.db.get_single_value("Stock Settings", "max_items_per_entry")) or 50
 	companys = list(set([d.company for d in data]))
 	result = {}
@@ -386,9 +367,6 @@ def collect_expired_product(date=""):
 		)
 
 		for d in company_data:
-			if (d.item, d.batch) in already_scrapped:
-				continue
-
 			key = (d.item, d.warehouse)
 			if key not in available_qty:
 				available_qty[key] = flt(
