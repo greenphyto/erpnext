@@ -12,6 +12,7 @@ from erpnext.gp_erp.controllers.stock.stock_controller import StockControllerGP
 class StockEntryGP(StockEntry, StockControllerGP):
     def validate(self):
         super(StockEntryGP, self).validate()
+        self.set_rnd_scrap_account()
         self.valdiate_from_supplier()
         self.validate_batch_splitting()
         self.validate_cost_center()
@@ -32,6 +33,16 @@ class StockEntryGP(StockEntry, StockControllerGP):
     def valdiate_from_supplier(self):
         if self.purpose == "Material Receipt" and not self.from_supplier:
             frappe.throw(_("Supplier must be set for new stock receipt"))
+
+    def set_rnd_scrap_account(self):
+        # scrapped R&D items are booked as R&D cost, also without an item default
+        if self.purpose != "Material Issue" or self.stock_entry_type_view not in ("Scrap Materials", "Waste Materials"):
+            return
+
+        account = frappe.db.get_value("Company", self.company, "account_for_rnd_item_scrap")
+        for d in self.items:
+            if account and frappe.get_cached_value("Item", d.item_code, "rnd_item"):
+                d.expense_account = account
 
     def validate_cost_center(self):
         from erpnext.accounts.utils import get_cost_center_from_account

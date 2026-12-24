@@ -3122,16 +3122,16 @@ class StockEntry(StockController):
 					operation=operation,
 				)
 			if self.purpose == "Material Issue":
-				if d.get("rnd_item"):
+				if frappe.get_cached_value("Item", d.item_code, "rnd_item"):
 					if not rnd_account:
 						rnd_account = frappe.db.get_value("Company", self.company, "account_for_rnd_item_scrap")
 					if rnd_account:
 						d.expense_account = rnd_account
 						continue
 				item_group_defaults = get_item_group_defaults(d.item_code, self.company)
-				item = frappe.get_cached_doc("Item", d.item_code)
+				item_defaults = get_item_defaults(d.item_code, self.company)
 				d.expense_account = (
-					item.get("expense_account")
+					item_defaults.get("expense_account")
 					or item_group_defaults.get("expense_account")
 					or frappe.get_cached_value("Company", self.company, "default_expense_account")
 				)
