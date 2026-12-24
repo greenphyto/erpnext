@@ -7,9 +7,10 @@ from math import ceil
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, flt, nowdate
+from frappe.utils import add_days, cint, flt, getdate, nowdate
 
 import erpnext
+from erpnext.gp_erp.controllers.setup.company import switch_to_company_admin
 
 
 def reorder_item():
@@ -60,15 +61,16 @@ def _reorder_item():
 		else:
 			projected_qty = flt(item_warehouse_projected_qty.get(kwargs.item_code, {}).get(kwargs.warehouse))
 
-		if (reorder_level or reorder_qty) and projected_qty <= reorder_level:
+		if (reorder_level or reorder_qty) and projected_qty < reorder_level:
 			deficiency = reorder_level - projected_qty
 			if deficiency > reorder_qty:
 				reorder_qty = deficiency
 
 			company = warehouse_company.get(kwargs.warehouse) or default_company
 
-			material_requests[kwargs.material_request_type].setdefault(company, []).append(
+			material_requests[kwargs.material_request_type].setdefault(company, {}).setdefault(kwargs.pic, []).append(
 				{
+					"safety_stock": reorder_level,
 					"item_code": kwargs.item_code,
 					"warehouse": kwargs.warehouse,
 					"reorder_qty": reorder_qty,
@@ -88,6 +90,7 @@ def _reorder_item():
 				reorder_qty=d.warehouse_reorder_qty,
 				material_request_type=d.material_request_type,
 				warehouse_group=d.warehouse_group,
+				pic=d.pic,
 				item_details=frappe._dict(
 					{
 						"item_code": item_code,
@@ -121,6 +124,7 @@ def get_items_for_reorder() -> dict[str, list]:
 			reorder_table.material_request_type,
 			reorder_table.warehouse_reorder_level,
 			reorder_table.warehouse_reorder_qty,
+			reorder_table.pic,
 			item_table.name,
 			item_table.stock_uom,
 			item_table.purchase_uom,
@@ -215,7 +219,7 @@ def get_item_warehouse_projected_qty(items_to_consider):
 
 
 def create_material_request(material_requests):
-	"""Create indent on reaching reorder level"""
+	"""Keep one draft Material Request per PIC for items below their reorder level (v14)"""
 	mr_list = []
 	exceptions_list = []
 
@@ -226,88 +230,82 @@ def create_material_request(material_requests):
 		else:
 			exceptions_list.append(frappe.get_traceback(with_context=True))
 
-		mr.log_error("Unable to create material request")
+		if mr:
+			mr.log_error("Unable to create material request")
 
-	company_wise_mr = frappe._dict({})
 	for request_type in material_requests:
+		mr_type = "Material Transfer" if request_type == "Transfer" else request_type
 		for company in material_requests[request_type]:
-			try:
-				items = material_requests[request_type][company]
-				if not items:
-					continue
+			switch_to_company_admin(company)
+			requested = get_requested_reorder_items(company, mr_type)
 
-				mr = frappe.new_doc("Material Request")
-				mr.update(
-					{
-						"company": company,
-						"transaction_date": nowdate(),
-						"material_request_type": "Material Transfer"
-						if request_type == "Transfer"
-						else request_type,
-					}
-				)
+			for pic, items in material_requests[request_type][company].items():
+				mr = None
+				try:
+					# only what is not waiting in an unsubmitted request yet
+					items = [frappe._dict(d) for d in items if (d["item_code"], d["warehouse"]) not in requested]
+					if not items:
+						continue
 
-				for d in items:
-					d = frappe._dict(d)
-					item = d.get("item_details")
-					uom = item.stock_uom
-					conversion_factor = 1.0
+					mr = get_draft_reorder_request(company, mr_type, pic)
+					for d in items:
+						item = d.item_details
+						uom = item.stock_uom
+						conversion_factor = 1.0
 
-					if request_type == "Purchase":
-						uom = item.purchase_uom or item.stock_uom
-						if uom != item.stock_uom:
-							conversion_factor = (
-								frappe.db.get_value(
-									"UOM Conversion Detail",
-									{"parent": item.name, "uom": uom},
-									"conversion_factor",
+						if request_type == "Purchase":
+							uom = item.purchase_uom or item.stock_uom
+							if uom != item.stock_uom:
+								conversion_factor = (
+									frappe.db.get_value(
+										"UOM Conversion Detail",
+										{"parent": item.name, "uom": uom},
+										"conversion_factor",
+									)
+									or 1.0
 								)
-								or 1.0
-							)
 
-					must_be_whole_number = frappe.db.get_value("UOM", uom, "must_be_whole_number", cache=True)
-					qty = d.reorder_qty / conversion_factor
-					if must_be_whole_number:
-						qty = ceil(qty)
+						must_be_whole_number = frappe.db.get_value("UOM", uom, "must_be_whole_number", cache=True)
+						qty = d.reorder_qty / conversion_factor
+						if must_be_whole_number:
+							qty = ceil(qty)
 
-					mr.append(
-						"items",
-						{
-							"doctype": "Material Request Item",
-							"item_code": d.item_code,
-							"schedule_date": add_days(nowdate(), cint(item.lead_time_days)),
-							"qty": qty,
-							"conversion_factor": conversion_factor,
-							"uom": uom,
-							"stock_uom": item.stock_uom,
-							"warehouse": d.warehouse,
-							"item_name": item.item_name,
-							"description": item.description,
-							"item_group": item.item_group,
-							"brand": item.brand,
-						},
-					)
+						row = mr.append(
+							"items",
+							{
+								"item_code": d.item_code,
+								"schedule_date": getdate(add_days(nowdate(), cint(item.lead_time_days))),
+								"qty": qty,
+								"conversion_factor": conversion_factor,
+								"uom": uom,
+								"stock_uom": item.stock_uom,
+								"warehouse": d.warehouse,
+								"item_name": item.item_name,
+								"description": item.description,
+								"item_group": item.item_group,
+								"brand": item.brand,
+								"safety_stock": d.safety_stock,
+								"from_reorder_level": 1,
+								"notif": 1,
+							},
+						)
+						row.flags.is_new_reorder_row = True
 
-				schedule_dates = [d.schedule_date for d in mr.items]
-				mr.schedule_date = max(schedule_dates or [nowdate()])
-				mr.flags.ignore_mandatory = True
-				mr.insert()
-				mr.submit()
-				mr_list.append(mr)
+					mr.flags.ignore_mandatory = True
+					mr.save()
+					mr_list.append(mr)
 
-				company_wise_mr.setdefault(company, []).append(mr)
+				except Exception:
+					_log_exception(mr)
 
-			except Exception:
-				_log_exception(mr)
-
-	if company_wise_mr:
+	if mr_list:
 		if getattr(frappe.local, "reorder_email_notify", None) is None:
 			frappe.local.reorder_email_notify = cint(
 				frappe.db.get_value("Stock Settings", None, "reorder_email_notify")
 			)
 
 		if frappe.local.reorder_email_notify:
-			send_email_notification(company_wise_mr)
+			send_email_notification(mr_list)
 
 	if exceptions_list:
 		notify_errors(exceptions_list)
@@ -315,18 +313,70 @@ def create_material_request(material_requests):
 	return mr_list
 
 
-def send_email_notification(company_wise_mr):
-	"""Notify user about auto creation of indent"""
+def get_requested_reorder_items(company, material_request_type):
+	mr = frappe.qb.DocType("Material Request")
+	item = frappe.qb.DocType("Material Request Item")
+	return set(
+		frappe.qb.from_(mr)
+		.join(item).on(item.parent == mr.name)
+		.select(item.item_code, item.warehouse)
+		.where(
+			(mr.docstatus == 0)
+			& (mr.from_reorder_level == 1)
+			& (mr.company == company)
+			& (mr.material_request_type == material_request_type)
+		)
+		.run()
+	)
 
-	for company, mr_list in company_wise_mr.items():
-		email_list = get_email_list(company)
 
-		if not email_list:
-			continue
+def get_draft_reorder_request(company, material_request_type, pic):
+	filters = {
+		"from_reorder_level": 1,
+		"docstatus": 0,
+		"company": company,
+		"material_request_type": material_request_type,
+		"pic": pic or ["is", "not set"],
+	}
+	if frappe.db.has_column("Material Request", "workflow_state"):
+		# a request already sent for approval is left alone
+		filters["workflow_state"] = ["in", ["Draft", ""]]
 
-		msg = frappe.render_template("templates/emails/reorder_item.html", {"mr_list": mr_list})
+	name = frappe.db.get_value("Material Request", filters, "name", order_by="creation desc")
+	if name:
+		return frappe.get_doc("Material Request", name)
 
-		frappe.sendmail(recipients=email_list, subject=_("Auto Material Requests Generated"), message=msg)
+	mr = frappe.new_doc("Material Request")
+	mr.update(
+		{
+			"company": company,
+			"transaction_date": nowdate(),
+			"material_request_type": material_request_type,
+			"from_reorder_level": 1,
+			"pic": pic,
+		}
+	)
+	return mr
+
+
+def send_email_notification(mr_list):
+	"""Low stock alert for the newly requested rows (v14)"""
+	item_list = []
+	for mr in mr_list:
+		for d in mr.get("items"):
+			# rows appended in this run keep the flag set on the object
+			if d.flags.get("is_new_reorder_row"):
+				item_list.append(
+					{
+						"item_code": d.item_code,
+						"actual_qty": d.actual_qty,
+						"safety_stock": d.safety_stock,
+						"warehouse": d.warehouse,
+					}
+				)
+
+	if item_list:
+		frappe.get_doc("Notification", "Low Stock Alert").send(frappe._dict(item_list=item_list))
 
 
 def get_email_list(company):
