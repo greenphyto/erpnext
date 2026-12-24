@@ -2,9 +2,11 @@ import frappe, json
 from frappe.utils import datetime, now, get_datetime, flt, getdate, format_datetime, format_date, cint
 from erpnext.gp_erp.doctype.foms_integration_settings.foms_integration_settings import FomsAPI,is_enable_integration, get_farm_id
 from erpnext.controllers.foms import update_foms_batch as _update_foms_batch, get_wip_warehouse
-from erpnext.stock.doctype.batch.batch import get_batch_qty
+from frappe.query_builder.functions import IfNull, Sum
 LOG_DATA_NAME = "Batch FOMS All Data"
 REFF_ID = "FOMS Batch for ERP"
+# a smaller difference is only rounding between ERP and FOMS
+QTY_TOLERANCE = 0.001
 
 @frappe.whitelist()
 def get_data(update=False, filters={}):
@@ -53,9 +55,11 @@ def get_data(update=False, filters={}):
 
 	data = []
 
+	batch_in_erp = set(frappe.get_all("Batch", pluck="name"))
+
 	for d in raw_data.get("items") or []:
 		d = frappe._dict(d)
-		d.foms_qty = d.qtyLeft
+		d.foms_qty = d.qtyLeft if d.qtyLeft is not None else ""
 		d.foms_exp = format_date(d.expiryDate)
 		d.batch_no = d.batchRefNo
 		if not d.rawMaterialId:
@@ -76,10 +80,16 @@ def get_data(update=False, filters={}):
 			d.erp_qty = batch.batch_qty
 			d.double = batch.double
 			d.erp_exp = format_date(batch.expiry_date)
+		elif d.batch_no in batch_in_erp:
+			# the batch exists but is used up: zero is a real quantity, not a missing one
+			d.erp_batch_missing = False
+			d.erp_qty = 0
+			d.erp_exp = format_date(frappe.db.get_value("Batch", d.batch_no, "expiry_date", cache=True))
 		else:
 			d.erp_batch_missing = True
 			d.erp_qty = ""
 			d.erp_exp = ""
+		d.update(get_button_state(d.erp_qty, d.foms_qty))
 		data.append(d)
 	
 	stock_recon = frappe.get_value("Stock Reconciliation", {"reff_id":REFF_ID, "docstatus":0})
@@ -91,66 +101,84 @@ def get_data(update=False, filters={}):
 	}
 	return result
 
-def get_batch_qty_all(escape_warehouse=[]):
-	escape_warehouse = escape_warehouse or [""]
-	data = frappe.db.sql("""
-		SELECT 
-			*
-		FROM
-			(SELECT 
-				sle.batch_no AS name,
-					sle.warehouse,
-					SUM(sle.actual_qty) AS batch_qty,
-					b.expiry_date
-			FROM
-				`tabStock Ledger Entry` sle
-			LEFT JOIN `tabBatch` b ON b.name = sle.batch_no
-			WHERE
-				sle.is_cancelled = 0
-					AND sle.batch_no IS NOT NULL
-					AND sle.batch_no != ''
-					AND sle.warehouse NOT IN %(wh)s
-					AND batch_qty != 0
-			GROUP BY sle.batch_no , sle.warehouse
-			ORDER BY sle.modified ASC) a
-		WHERE
-			a.batch_qty != 0
-	""", {"wh":escape_warehouse}, as_dict=1)
-	
-	return data
+def get_button_state(erp_qty, foms_qty):
+	"""An empty quantity ("") means the system does not know the batch, 0 means it has no stock left"""
+	erp_missing, foms_missing = erp_qty == "", foms_qty == ""
+	if not erp_missing and not foms_missing:
+		different = abs(flt(erp_qty) - flt(foms_qty)) >= QTY_TOLERANCE
+	else:
+		# nothing to copy when the other side has no stock either
+		different = abs(flt(erp_qty) + flt(foms_qty)) >= QTY_TOLERANCE
+
+	return {
+		"can_update_foms": different and not erp_missing,
+		"can_update_erp": different and not foms_missing,
+	}
+
+def get_batch_qty_all(escape_warehouse=None, batch_no=None):
+	"""Stock per batch and warehouse. Since v15 the batch is in the Serial and Batch Bundle,
+	older ledger entries have it in the ledger entry itself."""
+	sle = frappe.qb.DocType("Stock Ledger Entry")
+	entry = frappe.qb.DocType("Serial and Batch Entry")
+
+	old_style = (
+		frappe.qb.from_(sle)
+		.select(sle.batch_no.as_("name"), sle.warehouse, Sum(sle.actual_qty).as_("batch_qty"))
+		.where((sle.is_cancelled == 0) & (sle.batch_no != ""))
+		.groupby(sle.batch_no, sle.warehouse)
+	)
+	in_bundle = (
+		frappe.qb.from_(sle)
+		.join(entry)
+		.on(entry.parent == sle.serial_and_batch_bundle)
+		.select(entry.batch_no.as_("name"), sle.warehouse, Sum(entry.qty).as_("batch_qty"))
+		.where((sle.is_cancelled == 0) & (IfNull(sle.batch_no, "") == "") & (entry.batch_no != ""))
+		.groupby(entry.batch_no, sle.warehouse)
+	)
+	if escape_warehouse:
+		old_style = old_style.where(sle.warehouse.notin(escape_warehouse))
+		in_bundle = in_bundle.where(sle.warehouse.notin(escape_warehouse))
+	if batch_no:
+		old_style = old_style.where(sle.batch_no == batch_no)
+		in_bundle = in_bundle.where(entry.batch_no == batch_no)
+
+	total = {}
+	for d in old_style.run(as_dict=1) + in_bundle.run(as_dict=1):
+		key = (d.name, d.warehouse)
+		total[key] = total.get(key, 0) + flt(d.batch_qty)
+
+	expiry = dict(frappe.get_all("Batch", {"name": batch_no} if batch_no else {}, ["name", "expiry_date"], as_list=1))
+	return [
+		frappe._dict(name=name, warehouse=warehouse, batch_qty=flt(qty, 6), expiry_date=expiry.get(name))
+		for (name, warehouse), qty in total.items()
+		if flt(qty, 6)
+	]
 
 @frappe.whitelist()
 def update_foms_batch(batch_no, batch_id, warehouseID, qty):
 	item_code = frappe.get_value("Batch", batch_no, "item")
-	if item_code:
-		batch_qty = get_batch_qty(batch_no=batch_no)
-		if len(batch_qty)==1:
-			batch_qty = batch_qty[0]
-			warehouseID = frappe.get_value("Warehouse", batch_qty['warehouse'], "foms_id")
-			res = _update_foms_batch(batch_no, item_code, warehouseID, qty, batch_id=batch_id)
-			return res
-		else:
-			default_wip = frappe.db.get_single_value("Manufacturing Settings", "default_wip_warehouse")
-			warehouse_issue = []
-			for d in batch_qty:
-				# ignore WIP warehouse
-				if d['warehouse'] != default_wip:
-					warehouse_issue.append(d)
-			
-			if len(warehouse_issue) == 1:
-				batch_qty = warehouse_issue[0]
-				warehouseID = frappe.get_value("Warehouse", batch_qty['warehouse'], "foms_id")
-				res = _update_foms_batch(batch_no, item_code, warehouseID, qty, batch_id=batch_id)
-				# If found multiple warehouse (ousite WIP) send warning
-				return res
-			else:
-				return {
-					"error":f"Multiple warehouse found for Batch {batch_no}, please resolve manually",
-					"report_filter":{
-						"batch_no":batch_no,
-						"item_code":item_code
-					}
-				}
+	if not item_code:
+		return {"error": f"Batch {batch_no} is not found in ERP"}
+
+	if not cint(frappe.db.get_single_value("FOMS Integration Settings", "sync_sle")):
+		return {"error": "Batch is not updated: 'Sync SLE' is disabled in FOMS Integration Settings"}
+
+	# ignore WIP warehouse
+	batch_qty = get_batch_qty_all(get_wip_warehouse(), batch_no)
+	if len(batch_qty) > 1:
+		return {
+			"error":f"Multiple warehouse found for Batch {batch_no}, please resolve manually",
+			"report_filter":{
+				"batch_no":batch_no,
+				"item_code":item_code
+			}
+		}
+
+	# without stock in ERP the batch stays in the warehouse known by FOMS
+	if batch_qty:
+		warehouseID = frappe.get_value("Warehouse", batch_qty[0].warehouse, "foms_id")
+
+	return _update_foms_batch(batch_no, item_code, warehouseID, qty, batch_id=batch_id)
 
 @frappe.whitelist()
 def update_erp_batch(batch_no,batch_id="",item_id="",warehouseID="",qty=0,expired_date="", stock_recon="",exp=""):
@@ -194,6 +222,7 @@ def update_erp_batch(batch_no,batch_id="",item_id="",warehouseID="",qty=0,expire
 		return {"error":f"Missing warehouse with FOMS ID {warehouseID}"}
 
 	row.batch_no = batch_no
+	row.use_serial_batch_fields = 1
 	row.item_code = item_code
 	row.warehouse = warehouse
 	row.qty = qty

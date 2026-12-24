@@ -233,7 +233,9 @@ erpnext.stock.BatchFOMS = class BatchFOMS {
 				callback: (res)=>{
 					if (res.message){
 						res = res.message;
-						if (res.error){
+						if (res.error && !res.report_filter){
+							frappe.msgprint(res.error);
+						}else if (res.error){
 							frappe.confirm(res.error,
 								function(){ 
 									frappe.set_route('query-report', "Batch-Wise Balance History", res.report_filter);

@@ -13,7 +13,7 @@
 			<button style="margin-left: 7px;" class="btn  btn-xs btn-add btn-update-foms btn-warning" 
 			 btn-type="foms" batch-id="{{d.id}}" batch-no="{{d.batch_no}}" qty="{{d.erp_qty}}" warehouseID="{{d.warehouseId}}"
 			 item-id="{{d.rawMaterialId}}" expired-date="{{d.expiryDate}}" 
-			 {% if (d.erp_qty=="" || d.erp_qty==d.foms_qty) %}
+			 {% if (!d.can_update_foms) %}
 				disabled
 			 {% endif %}
 			 >
@@ -22,7 +22,7 @@
 			<button style="margin-left: 7px;" class="btn btn-xs btn-add btn-update-erp btn-primary"
 			 btn-type="erp" batch-id="{{d.id}}" batch-no="{{d.batch_no}}" qty="{{d.foms_qty}}" warehouseID="{{d.warehouseId}}"
 			 item-id="{{d.rawMaterialId}}" expired-date="{{d.expiryDate}}" 
-			 {% if (d.foms_qty=="" || d.erp_qty==d.foms_qty) %}
+			 {% if (!d.can_update_erp) %}
 				disabled
 			 {% endif %}
 			 >
