@@ -10,33 +10,47 @@ class RateCard(Document):
 
 	def create_workstation(self):
 		for d in self.rates:
-			if not frappe.db.exists("Workstation", d.workstation):
-				workstation_name = f"{self.title}-{d.operation}"
+			base_name = f"{self.title}-{d.operation}"
+			# reuse the linked workstation, an exact match, or a previously
+			# autoname-suffixed one (e.g. "...-Harvesting-001") so re-runs
+			# update instead of trying to insert a duplicate
+			workstation_name = d.workstation
+			if not workstation_name:
+				if frappe.db.exists("Workstation", base_name):
+					workstation_name = base_name
+				else:
+					workstation_name = frappe.db.get_value(
+						"Workstation",
+						{"workstation_name": ["like", f"{base_name}-%"]},
+						"name",
+					)
+			if workstation_name and frappe.db.exists("Workstation", workstation_name):
+				# update existing workstation rates
+				ws = frappe.get_doc("Workstation", workstation_name)
+				ws.per_qty_rate_electricity = d.utilities
+				ws.per_qty_rate_wages = d.manpower
+				ws.per_qty_rate_machinery = d.machinery
+				ws.per_qty_rate_consumable = d.consumable
+				ws.save()
+				d.workstation = ws.name
+			else:
 				ws = frappe.new_doc("Workstation")
 				ws.update({
-					"workstation_name": workstation_name,
+					"workstation_name": base_name,
 					"operation": d.operation,
 					"calculation_type": "Per KG",
-					"per_qty_rate_electricity": d.electricity,	
+					"per_qty_rate_electricity": d.utilities,	
 					"per_qty_rate_wages": d.manpower,
 					"per_qty_rate_machinery": d.machinery,
 					"per_qty_rate_consumable": d.consumable,
 				})
 				ws.insert()
 				d.workstation = ws.name
-			else:
-				# update existsing workstation rates
-				ws = frappe.get_doc("Workstation", d.workstation)
-				ws.per_qty_rate_electricity = d.electricity
-				ws.per_qty_rate_wages = d.manpower
-				ws.per_qty_rate_machinery = d.machinery
-				ws.per_qty_rate_consumable = d.consumable
-				ws.save()	
 			
 
 def update_bom_item(doc, method=""):
 	# update BOM to ralated rate card
-	if doc.rate_card:
+	if doc.rate_card and doc.default_bom:
 		rate_card = frappe.get_doc("Rate Card", doc.rate_card)
 		# get BVOM default
 		bom = frappe.get_doc("BOM", doc.default_bom)
@@ -53,7 +67,7 @@ def update_bom_item(doc, method=""):
 					op.workstation = d.workstation
 					op.calculation_type = "Per KG"
 					op.wages_cost = d.manpower
-					op.electricity_cost = d.electricity
+					op.electrical_cost = d.utilities
 					op.machinery_cost = d.machinery
 					op.consumable_cost = d.consumable
 					

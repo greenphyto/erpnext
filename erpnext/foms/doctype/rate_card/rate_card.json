@@ -11,7 +11,7 @@
   "title",
   "rates",
   "account_settings_section",
-  "expense_for_electricity",
+  "expense_for_utilities",
   "expense_for_manpower",
   "column_break_7",
   "expense_for_machinery",
@@ -46,12 +46,12 @@
    "fieldtype": "Section Break",
    "label": "Account Settings"
   },
-  {
-   "fieldname": "expense_for_electricity",
-   "fieldtype": "Link",
-   "label": "Expense for Electricity",
-   "options": "Account"
-  },
+   {
+    "fieldname": "expense_for_utilities",
+    "fieldtype": "Link",
+    "label": "Expense for Utilities",
+    "options": "Account"
+   },
   {
    "fieldname": "expense_for_manpower",
    "fieldtype": "Link",
@@ -62,22 +62,24 @@
    "fieldname": "column_break_7",
    "fieldtype": "Column Break"
   },
-  {
-   "fieldname": "expense_for_machinery",
-   "fieldtype": "Link",
-   "label": "Expense for Machinery",
-   "options": "Account"
-  },
-  {
-   "fieldname": "expense_for_consumable",
-   "fieldtype": "Link",
-   "label": "Expense for Consumable",
-   "options": "Account"
-  }
+   {
+    "fieldname": "expense_for_machinery",
+    "fieldtype": "Link",
+    "hidden": 1,
+    "label": "Expense for Machinery",
+    "options": "Account"
+   },
+   {
+    "fieldname": "expense_for_consumable",
+    "fieldtype": "Link",
+    "hidden": 1,
+    "label": "Expense for Consumable",
+    "options": "Account"
+   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-01-27 17:47:15.191332",
+ "modified": "2026-12-25 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "FOMS",
  "name": "Rate Card",

@@ -1710,8 +1710,15 @@ class StockEntry(StockController):
 
 				item_account_wise_additional_cost.setdefault((d.item_code, d.name), {})
 				item_account_wise_additional_cost[(d.item_code, d.name)].setdefault(
-					t.expense_account, {"amount": 0.0, "base_amount": 0.0}
+					t.expense_account, {"amount": 0.0, "base_amount": 0.0, "cost_center": None}
 				)
+
+				# GP: the finished good row has a balance sheet account, so its cost
+				# center is empty; the expense leg uses the one of the cost row
+				if t.get("cost_center"):
+					item_account_wise_additional_cost[(d.item_code, d.name)][t.expense_account][
+						"cost_center"
+					] = t.cost_center
 
 				multiply_based_on = d.basic_amount if total_basic_amount else d.qty
 
@@ -1724,6 +1731,14 @@ class StockEntry(StockController):
 				] += flt(t.base_amount * multiply_based_on) / divide_based_on
 
 		if item_account_wise_additional_cost:
+			# GP: on Manufacture the finished good row is offset to this account (see
+			# StockControllerGP), its own expense account is the stock account
+			offset_account = None
+			if self.purpose == "Manufacture":
+				offset_account = frappe.get_cached_value(
+					"Company", self.company, "default_cost_expense_account"
+				)
+
 			for d in self.get("items"):
 				for account, amount in item_account_wise_additional_cost.get(
 					(d.item_code, d.name), {}
@@ -1735,8 +1750,8 @@ class StockEntry(StockController):
 						self.get_gl_dict(
 							{
 								"account": account,
-								"against": d.expense_account,
-								"cost_center": d.cost_center,
+								"against": offset_account or d.expense_account,
+								"cost_center": amount.get("cost_center") or d.cost_center,
 								"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
 								"credit_in_account_currency": flt(amount["amount"]),
 								"credit": flt(amount["base_amount"]),
@@ -1748,7 +1763,7 @@ class StockEntry(StockController):
 					gl_entries.append(
 						self.get_gl_dict(
 							{
-								"account": d.expense_account,
+								"account": offset_account or d.expense_account,
 								"against": account,
 								"cost_center": d.cost_center,
 								"remarks": self.get("remarks") or _("Accounting Entry for Stock"),

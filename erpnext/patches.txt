@@ -437,3 +437,4 @@ erpnext.patches.gp.create_lazada_customer
 erpnext.patches.gp.add_lazada_naming_series
 erpnext.patches.gp.set_rnd_item_from_name
 erpnext.patches.gp.reset_budget_fields
+erpnext.patches.gp.rename_electricity_to_utilities
