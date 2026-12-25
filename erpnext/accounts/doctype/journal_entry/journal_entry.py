@@ -1018,7 +1018,8 @@ class JournalEntry(AccountsController):
 
 		advance_doctypes = get_advance_payment_doctypes()
 
-		for d in self.get("accounts"):
+		# GP: the GST rows post too; their child table has no party or reference fields
+		for d in self.get("accounts") + (self.get("gst_entry") or []):
 			if d.debit or d.credit or (self.voucher_type == "Exchange Gain Or Loss"):
 				r = [d.user_remark, self.remark]
 				r = [x for x in r if x]
@@ -1026,9 +1027,9 @@ class JournalEntry(AccountsController):
 
 				row = {
 					"account": d.account,
-					"party_type": d.party_type,
+					"party_type": d.get("party_type"),
 					"due_date": self.due_date,
-					"party": d.party,
+					"party": d.get("party"),
 					"against": d.against_account,
 					"debit": flt(d.debit, d.precision("debit")),
 					"credit": flt(d.credit, d.precision("credit")),
@@ -1051,24 +1052,24 @@ class JournalEntry(AccountsController):
 					)
 					if self.transaction_currency == d.account_currency
 					else flt(d.credit, d.precision("credit")) / self.transaction_exchange_rate,
-					"against_voucher_type": d.reference_type,
-					"against_voucher": d.reference_name,
+					"against_voucher_type": d.get("reference_type"),
+					"against_voucher": d.get("reference_name"),
 					"remarks": remarks,
-					"voucher_detail_no": d.reference_detail_no,
+					"voucher_detail_no": d.get("reference_detail_no"),
 					"cost_center": d.cost_center,
-					"project": d.project,
+					"project": d.get("project"),
 					"finance_book": self.finance_book,
-					"advance_voucher_type": d.advance_voucher_type,
-					"advance_voucher_no": d.advance_voucher_no,
+					"advance_voucher_type": d.get("advance_voucher_type"),
+					"advance_voucher_no": d.get("advance_voucher_no"),
 				}
 
-				if d.reference_type in advance_doctypes:
+				if d.get("reference_type") in advance_doctypes:
 					row.update(
 						{
 							"against_voucher_type": self.doctype,
 							"against_voucher": self.name,
-							"advance_voucher_type": d.reference_type,
-							"advance_voucher_no": d.reference_name,
+							"advance_voucher_type": d.get("reference_type"),
+							"advance_voucher_no": d.get("reference_name"),
 						}
 					)
 

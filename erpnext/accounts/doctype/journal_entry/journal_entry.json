@@ -189,6 +189,7 @@
    "reqd": 1
   },
   {
+   "depends_on": "eval:doc.voucher_type == \"Journal Entry with GST\"",
    "fieldname": "section_break99",
    "fieldtype": "Section Break"
   },
@@ -802,7 +803,7 @@
    "table_fieldname": "payment_entries"
   }
  ],
- "modified": "2026-07-29 08:46:06.575197",
+ "modified": "2026-12-25 06:28:51.000000",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Journal Entry",
