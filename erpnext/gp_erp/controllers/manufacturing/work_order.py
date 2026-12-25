@@ -5,7 +5,6 @@ from frappe.model.naming import parse_naming_series
 from erpnext.accounts.utils import get_company_default
 
 from erpnext.manufacturing.doctype.work_order.work_order import WorkOrder
-from erpnext.stock.stock_ledger import get_valuation_rate
 
 
 class WorkOrderGP(WorkOrder):
@@ -118,71 +117,6 @@ class WorkOrderGP(WorkOrder):
             elif state == "Finish":
                 doc.update_work_progress(self.production_item, self.qty)
             doc.db_update()
-
-    def set_packet_size(self):
-        data = []
-        if self.sales_order_no:
-            doc_name = self.sales_order_no.replace(" ", "").split(",")
-            temp = frappe.db.sql("select uom, conversion_factor from `tabSales Order Item` where parent in %(parent)s and item_code = %(item_code)s",
-                                 {"parent": doc_name, "item_code": self.production_item}, as_dict=1)
-            if temp:
-                data += temp
-        if self.request_no:
-            doc_name = self.request_no.replace(" ", "").split(",")
-            temp = frappe.db.sql("select uom, unit_weight as conversion_factor from `tabRequest Items` where parent in %(parent)s and item_code = %(item_code)s",
-                                 {"parent": doc_name, "item_code": self.production_item}, as_dict=1)
-            if temp:
-                data += temp
-        res = frappe.db.sql('select packaging, weight, package_item from `tabPackaging List Available` where parent = %s and parentfield = "packaging" and `default` = 1', (self.production_item), as_dict=1)
-        if res and len(res) == 1:
-            self.packet_size = res[0].packaging
-            self.conversion_factor = res[0].weight
-            self.flags.package_item = res[0].package_item
-        else:
-            self.packet_size = frappe.db.get_value("Item", self.production_item, "stock_uom")
-            self.conversion_factor = 1
-
-    def get_packaging_from_order(self):
-        total_pcs = 0
-        if self.sales_order_no:
-            doc_name = self.sales_order_no.replace(" ", "").split(",")
-            temp = frappe.db.sql("select sum(qty) as qty from `tabSales Order Item` where parent in %(parent)s and item_code = %(item_code)s",
-                                 {"parent": doc_name, "item_code": self.production_item}, as_dict=1)
-            if temp:
-                total_pcs = temp[0].get("qty")
-        if self.request_no:
-            doc_name = self.request_no.replace(" ", "").split(",")
-            temp = frappe.db.sql("select sum(qty) as qty from `tabRequest Items` where parent in %(parent)s and item_code = %(item_code)s",
-                                 {"parent": doc_name, "item_code": self.production_item}, as_dict=1)
-            if temp:
-                total_pcs = temp[0].get("qty")
-        if not self.packet_size:
-            self.set_packet_size()
-        total_pcs = self.qty / flt(self.conversion_factor or 1)
-        if not total_pcs:
-            return
-        default_packaging = frappe.db.get_single_value("Manufacturing Settings", "default_packaging")
-        pack_item = self.flags.package_item or default_packaging
-        if not pack_item or not self.packet_size:
-            return
-        source_warehouse = self.source_warehouse
-        item = frappe.get_doc("Item", pack_item)
-        rate = get_valuation_rate(item.item_code, source_warehouse, "", "")
-        self.append(
-            "required_items",
-            {
-                "rate": rate,
-                "amount": rate * total_pcs,
-                "operation": "Harvesting",
-                "item_code": item.item_code,
-                "item_name": item.item_name,
-                "description": item.description,
-                "allow_alternative_item": 0,
-                "required_qty": total_pcs,
-                "source_warehouse": source_warehouse,
-                "is_packaging": 1,
-            }
-        )
 
     def set_is_salad_item(self):
         req_list = []

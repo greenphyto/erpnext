@@ -181,6 +181,7 @@ class WorkOrder(Document):
 		self.validate_operation_time()
 		self.status = self.get_status()
 		self.validate_workstation_type()
+		self.validate_operations_sequence()
 		self.reset_use_multi_level_bom()
 
 		if self.source_warehouse:
@@ -520,7 +521,6 @@ class WorkOrder(Document):
 				"is_packaging": 1,
 			}
 		)
-		self.validate_operations_sequence()
 
 	def validate_operations_sequence(self):
 		if all([not op.sequence_id for op in self.operations]):
