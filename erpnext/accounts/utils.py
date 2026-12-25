@@ -2592,20 +2592,16 @@ def get_cost_center_from_account(account, company=""):
 	return {"value": "", "lock": 0}
 
 
-def get_barcode(value):
+def get_barcode(text):
+	"""Code 128 barcode of the text, as an <img> tag for print formats."""
 	import base64
-	import io
+	from io import BytesIO
 
-	try:
-		from barcode import Code128
-		from barcode.writer import ImageWriter
+	import barcode
+	from barcode.writer import SVGWriter
 
-		stream = io.BytesIO()
-		barcode = Code128(str(value), writer=ImageWriter())
-		barcode.write(stream)
-		stream.seek(0)
-		b64 = base64.b64encode(stream.read()).decode()
-	except ImportError:
-		b64 = base64.b64encode(str(value).encode()).decode()
+	stream = BytesIO()
+	barcode.get("code128", str(text), writer=SVGWriter()).write(stream, options={"write_text": False})
+	svg = base64.b64encode(stream.getvalue()).decode()
 
-	return f'<img src="data:image/png;base64,{b64}">'
+	return f'<img style="width: 100%;height: 100%;" src="data:image/svg+xml;base64,{svg}" alt="Barcode">'

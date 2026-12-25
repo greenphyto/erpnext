@@ -32,6 +32,7 @@ dependencies = [
     "openpyxl",
     "iso3166",
     "email-reply-parser",
+    "python-barcode",
 
     # Not used directly - required by PyQRCode for PNG generation
     "pypng~=0.20220715.0",
