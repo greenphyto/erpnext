@@ -15,7 +15,7 @@ from erpnext.controllers.foms import (
 	get_operation_map_name,
 	create_finish_goods_stock as _create_finish_goods_stock,
 	create_packaging, update_so_working, create_do_based_on_work_order,
-	get_cost_center, get_default_expense_production_account, 
+	get_cost_center,
 	get_previous_operation
 )
 from erpnext.stock.stock_ledger import get_valuation_rate
@@ -489,31 +489,10 @@ def make_stock_entry_with_materials(wo_doc, job_card_name, materials, wip_wareho
 	if missing_warehouses:
 		frappe.throw(f"Warehouse not found: {', '.join(set(missing_warehouses))}")
 
-	# Add additional cost (electricity, wages, etc.)
+	# Manpower and utilities are not booked per operation. They are booked once,
+	# on the saleable qty, when the Work Order is finished:
+	# see add_rate_card_additional_costs()
 	se.additional_costs = []
-	expense_account = get_default_expense_production_account(company)
-	cost_fields = ['electrical_cost', 'consumable_cost', 'machinery_cost', 'wages_cost', 'rent_cost']
-	descriptions = {
-		'electrical_cost': "Electrical Cost",
-		'consumable_cost': "Consumable Cost",
-		'machinery_cost': "Machinery Cost",
-		'wages_cost': "Wages Cost",
-		'rent_cost': "Rent Cost"
-	}
-
-	operation_costs = wo_doc.get("operations", {"operation": operation_name})
-	if operation_costs:
-		op_cost = operation_costs[0]
-		gross_weight = flt(wo_doc.gross_weight)
-
-		for field in cost_fields:
-			amount = op_cost.get(field)
-			if amount:
-				cost_row = se.append("additional_costs")
-				cost_row.expense_account = expense_account
-				cost_row.amount = amount * gross_weight
-				cost_row.cost_center = frappe.get_value("Company", company, "cost_center_for_packing")
-				cost_row.description = descriptions[field]
 
 	se.set_rate_for_outgoing_items()
 	se.set_expense_account()
@@ -934,6 +913,97 @@ def submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate=
 		"message": "Queued",
 	}
 
+def get_saleable_qty(se_doc):
+	"""Net saleable qty = sum of finished-good rows going into a stock
+	warehouse (is_finished_item, has t_warehouse). Excludes process-loss /
+	scrap rows (is_process_loss / is_scrap_item)."""
+	qty = 0
+	for d in se_doc.get("items"):
+		if (
+			d.is_finished_item
+			and d.t_warehouse
+			and not d.get("is_process_loss")
+			and not d.get("is_scrap_item")
+		):
+			qty += flt(d.qty)
+	return qty
+
+
+def add_rate_card_additional_costs(se_doc, wo_doc, qty):
+	"""Append manpower + utilities as additional costs on the finish
+	Manufacture entry, so the cost is capitalised into the finished-good
+	valuation and posted to GL.
+
+	Rates come from the Harvesting row of the Work Order operations table
+	(wages_cost -> manpower, electrical_cost -> utilities), per kg;
+	amount = saleable qty * rate. No Harvesting row means no additional cost.
+	Expense accounts come from the item's Rate Card (expense_for_manpower /
+	expense_for_utilities). Rows with a missing account or zero amount are
+	skipped.
+	"""
+	rate_card = frappe.db.get_value("Item", wo_doc.production_item, "rate_card")
+	if not rate_card:
+		return
+
+	rc = frappe.get_doc("Rate Card", rate_card)
+	detail = None
+	for d in wo_doc.get("operations"):
+		if d.operation == "Harvesting":
+			detail = d
+			break
+	if not detail:
+		return
+
+	# qty is the net saleable qty (finished-good rows); do not fall back to
+	# wo_doc.qty which is the gross/initiated qty
+	produced_qty = flt(qty)
+	if produced_qty <= 0:
+		return
+	# manpower/utilities are production costs; prefer the production cost
+	# center, then fall back to packing / company default so the P&L expense
+	# GL legs always have a cost center
+	cost_center = (
+		frappe.get_value("Company", se_doc.company, "cost_center_for_production")
+		or frappe.get_value("Company", se_doc.company, "cost_center_for_packing")
+		or frappe.get_value("Company", se_doc.company, "cost_center")
+	)
+
+	# the additional-cost GL legs are posted against the finished-good item
+	# row's cost center (see stock_entry.get_gl_entries), so make sure every
+	# incoming (t_warehouse) row carries one for the P&L expense accounts.
+	# Assign unconditionally: validate_cost_center() during save only
+	# overwrites from the account default when that account has one, otherwise
+	# it keeps this value.
+	if cost_center:
+		for d in se_doc.get("items"):
+			if d.t_warehouse:
+				d.cost_center = cost_center
+
+	cost_rows = [
+		(flt(detail.wages_cost), rc.expense_for_manpower, "Manpower (Rate Card)"),
+		(flt(detail.electrical_cost), rc.expense_for_utilities, "Utilities (Rate Card)"),
+	]
+
+	for rate, account, description in cost_rows:
+		amount = flt(rate) * produced_qty
+		if amount <= 0:
+			continue
+		if not account:
+			frappe.msgprint(
+				_("Rate Card {0}: missing expense account for {1}, skipping additional cost").format(
+					rc.name, description
+				)
+			)
+			continue
+
+		row = se_doc.append("additional_costs")
+		row.expense_account = account
+		row.description = description
+		row.amount = amount
+		if cost_center:
+			row.cost_center = cost_center
+
+
 from erpnext.controllers.erp import detect_work_order_different
 def _submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate="", draft=False, log_name=None):
 	ERPWorkOrderID = erpWorkOrderID
@@ -1012,6 +1082,12 @@ def _submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate
 		child.expense_account = se_doc.expense_loss_account
 
 	se_doc.set_expense_account()
+
+	# make_stock_entry_wo adds the standard "Operating Cost as per Work Order / BOM",
+	# which holds the same rates: drop it, or manpower and utilities are booked twice
+	se_doc.additional_costs = []
+	add_rate_card_additional_costs(se_doc, wo_doc, get_saleable_qty(se_doc))
+
 	se_doc.flags.ignore_double_entries = 1
 
 	if not draft:
@@ -1680,11 +1756,24 @@ def update_package_size(lotID, newSize):
 	wo_doc.packet_size = uompack
 	wo_doc.conversion_factor = flt(newSize)/1000
 	# update packaging item qty
-	for row in wo_doc.get("required_items"):
-		if row.is_packaging:
-			row.required_qty = wo_doc.qty / wo_doc.conversion_factor
-			row.amount = row.required_qty * row.rate
-			row.db_update()
+	# one size now: a Work Order split over several sizes keeps a single row,
+	# otherwise every row would get the total number of packs
+	pack_rows = [row for row in wo_doc.get("required_items") if row.is_packaging]
+	if pack_rows:
+		# keep the row already made for this size, it carries that size's package item
+		keep = next((row for row in pack_rows if cstr(row.description).endswith(f"({uompack})")), pack_rows[0])
+		if len(pack_rows) > 1:
+			keep.description = f"{frappe.db.get_value('Item', keep.item_code, 'description') or ''} ({uompack})"
+			removed = [row.name for row in pack_rows if row.name != keep.name]
+			frappe.db.delete("Work Order Item", {"name": ["in", removed]})
+			wo_doc.required_items = [row for row in wo_doc.required_items if row.name not in removed]
+			for idx, row in enumerate(wo_doc.required_items, 1):
+				row.idx = idx
+				row.db_update()
+
+		keep.required_qty = wo_doc.qty / wo_doc.conversion_factor
+		keep.amount = keep.required_qty * keep.rate
+		keep.db_update()
 	wo_doc.db_update()
 
 	# add comment
