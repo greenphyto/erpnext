@@ -7,7 +7,8 @@ from math import ceil
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, flt, getdate, nowdate
+from frappe.core.doctype.role.role import get_info_based_on_role
+from frappe.utils import add_days, cint, flt, getdate, nowdate, validate_email_address
 
 import erpnext
 from erpnext.gp_erp.controllers.setup.company import switch_to_company_admin
@@ -360,23 +361,38 @@ def get_draft_reorder_request(company, material_request_type, pic):
 
 
 def send_email_notification(mr_list):
-	"""Low stock alert for the newly requested rows (v14)"""
-	item_list = []
-	for mr in mr_list:
-		for d in mr.get("items"):
-			# rows appended in this run keep the flag set on the object
-			if d.flags.get("is_new_reorder_row"):
-				item_list.append(
-					{
-						"item_code": d.item_code,
-						"actual_qty": d.actual_qty,
-						"safety_stock": d.safety_stock,
-						"warehouse": d.warehouse,
-					}
-				)
+	"""Mail each request to its PIC with the purchasing roles in copy, newly requested rows only"""
+	notification = frappe.get_doc("Notification", "Auto-Generated Material Request")
+	if not notification.enabled:
+		return
 
-	if item_list:
-		frappe.get_doc("Notification", "Low Stock Alert").send(frappe._dict(item_list=item_list))
+	role_emails = {
+		email
+		for role in ("Purchase Manager", "Purchase User")
+		for email in get_info_based_on_role(role, "email", ignore_permissions=True)
+		if email and validate_email_address(email)
+	}
+
+	for mr in mr_list:
+		rows = [d for d in mr.get("items") if d.flags.get("is_new_reorder_row")]
+		if not rows:
+			continue
+
+		# without a PIC the purchasing roles are the receivers
+		recipients = [mr.pic] if mr.pic and validate_email_address(mr.pic) else sorted(role_emails)
+		if not recipients:
+			continue
+
+		context = {"doc": frappe._dict(name=mr.name, items=rows)}
+		frappe.sendmail(
+			recipients=recipients,
+			cc=sorted(role_emails - set(recipients)),
+			subject=frappe.render_template(notification.subject, context),
+			message=frappe.render_template(notification.message, context),
+			reference_doctype=mr.doctype,
+			reference_name=mr.name,
+			expose_recipients="header",
+		)
 
 
 def get_email_list(company):
