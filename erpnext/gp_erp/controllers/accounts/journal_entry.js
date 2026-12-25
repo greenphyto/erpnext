@@ -7,11 +7,15 @@ frappe.ui.form.on("Journal Entry", {
     },
 
     refresh: function(frm) {
-        toggle_gst_column(frm);
+        toggle_account_columns(frm);
     },
 
     voucher_type: function(frm) {
-        toggle_gst_column(frm);
+        toggle_account_columns(frm);
+    },
+
+    multi_currency: function(frm) {
+        toggle_account_columns(frm);
     },
 
     tax_type: function(frm) {
@@ -74,12 +78,31 @@ cur_frm.cscript.update_totals = function(doc) {
 
 // GST on Journal Entry: the accounts rows ticked with GST Option are the taxable basis,
 // and every row of the tax template gets rate % of that basis on the same side
-function toggle_gst_column(frm) {
+function toggle_account_columns(frm) {
     const grid = frm.fields_dict.accounts.grid;
-    const show = frm.doc.voucher_type == "Journal Entry with GST" ? 1 : 0;
-    grid.update_docfield_property("gst_option", "in_list_view", show);
+    const multi = cint(frm.doc.multi_currency);
+    const gst = frm.doc.voucher_type == "Journal Entry with GST" ? 1 : 0;
+    // as in v14 amounts are entered in Debit / Credit; a multi currency entry
+    // is entered in the account currency instead
+    ["debit", "credit"].forEach(f => {
+        grid.update_docfield_property(f, "in_list_view", multi ? 0 : 1);
+        grid.update_docfield_property(f, "read_only", multi);
+        grid.update_docfield_property(`${f}_in_account_currency`, "in_list_view", multi);
+    });
+    grid.update_docfield_property("gst_option", "in_list_view", gst);
     grid.update_docfield_property("gst_option", "columns", 1);
     grid.reset_grid();
+}
+
+function set_amount_from_company_currency(frm, cdt, cdn, field) {
+    const row = locals[cdt][cdn];
+    const account_field = `${field}_in_account_currency`;
+    if (!frm.doc.multi_currency && flt(row[account_field]) !== flt(row[field])) {
+        row.exchange_rate = 1;
+        row[account_field] = row[field];
+        frm.refresh_field("accounts");
+    }
+    recalculate_for_row(frm, cdt, cdn);
 }
 
 function calculate_taxable_amount(frm) {
@@ -113,8 +136,8 @@ function recalculate_for_row(frm, cdt, cdn) {
 }
 
 frappe.ui.form.on("Journal Entry Account", {
-    debit: recalculate_for_row,
-    credit: recalculate_for_row,
+    debit: (frm, cdt, cdn) => set_amount_from_company_currency(frm, cdt, cdn, "debit"),
+    credit: (frm, cdt, cdn) => set_amount_from_company_currency(frm, cdt, cdn, "credit"),
     debit_in_account_currency: recalculate_for_row,
     credit_in_account_currency: recalculate_for_row,
     gst_option: calculate_taxable_amount,
