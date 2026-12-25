@@ -12,7 +12,21 @@ def set_item_tax_from_hsn_code(item):
     pass
 
 
+RAW_MATERIAL_DEFAULT_VALUATION_RATE = 0.01
+
+
 class ItemGP(Item):
+    def set_default_valuation_rate(self):
+        # sample materials have no purchase history, new raw materials start at a placeholder rate
+        if (
+            self.is_new()
+            and self.item_group == "Raw Material"
+            and self.is_stock_item
+            and not self.is_customer_provided_item
+            and not flt(self.valuation_rate)
+        ):
+            self.valuation_rate = RAW_MATERIAL_DEFAULT_VALUATION_RATE
+
     def validate(self):
         if not self.item_name:
             self.item_name = self.item_code
@@ -30,6 +44,7 @@ class ItemGP(Item):
             self.description = self.item_name
 
         self.force_to_non_stock()
+        self.set_default_valuation_rate()
         self.validate_uom()
         self.validate_description()
         self.add_default_uom_in_conversion_factor_table()
