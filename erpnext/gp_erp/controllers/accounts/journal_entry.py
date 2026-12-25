@@ -185,43 +185,35 @@ class JournalEntryGP(JournalEntry):
                     )
                 )
 
+    # GP multi currency: amounts are entered in currency_base and the form converts them.
+    # Entries without currency_base (system or API made) follow the standard logic.
     def set_amounts_in_company_currency(self):
-        if not self.multi_currency:
-            for d in self.get("accounts"):
-                d.debit_in_account_currency = flt(
-                    d.debit_in_account_currency,
-                    d.precision("debit_in_account_currency"),
-                )
-                d.credit_in_account_currency = flt(
-                    d.credit_in_account_currency,
-                    d.precision("credit_in_account_currency"),
-                )
-                d.debit = flt(
-                    d.debit_in_account_currency * flt(d.exchange_rate),
-                    d.precision("debit"),
-                )
-                d.credit = flt(
-                    d.credit_in_account_currency * flt(d.exchange_rate),
-                    d.precision("credit"),
-                )
+        if self.multi_currency and self.get("currency_base"):
+            return
+        super(JournalEntryGP, self).set_amounts_in_company_currency()
 
     def validate_multi_currency(self):
-        alternate_currency = []
-        for d in self.get("accounts"):
-            if d.account_currency != self.company_currency:
-                d.credit_in_account_currency = d.credit_in_currency_base
-                d.debit_in_account_currency = d.debit_in_currency_base
-                if d.account_currency not in alternate_currency:
-                    alternate_currency.append(d.account_currency)
+        if self.multi_currency and self.get("currency_base"):
+            for d in self.get("accounts"):
+                if not (flt(d.debit_in_currency_base) or flt(d.credit_in_currency_base)):
+                    continue
+                currency = frappe.get_cached_value("Account", d.account, "account_currency")
+                if currency and currency != self.company_currency:
+                    d.debit_in_account_currency = d.debit_in_currency_base
+                    d.credit_in_account_currency = d.credit_in_currency_base
+        super(JournalEntryGP, self).validate_multi_currency()
 
-        if alternate_currency:
-            if not self.multi_currency:
-                frappe.throw(
-                    _(
-                        "Please check Multi Currency option to allow accounts with other currency"
-                    )
-                )
-        self.set_exchange_rate()
+    @frappe.whitelist()
+    def get_balance(self, difference_account=None):
+        super(JournalEntryGP, self).get_balance(difference_account)
+        if not (self.multi_currency and self.get("currency_base") and flt(self.exchange_rate)):
+            return
+        for d in self.get("accounts"):
+            if d.debit_in_currency_base or d.credit_in_currency_base:
+                continue
+            if (d.account_currency or self.company_currency) == self.company_currency:
+                d.debit_in_currency_base = flt(flt(d.debit) / flt(self.exchange_rate), 5)
+                d.credit_in_currency_base = flt(flt(d.credit) / flt(self.exchange_rate), 5)
 
     def finish_delete(self):
         log = frappe.db.get_value(
