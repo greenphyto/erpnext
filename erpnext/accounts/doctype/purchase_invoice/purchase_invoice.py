@@ -16,7 +16,6 @@ from erpnext.accounts.doctype.sales_invoice.sales_invoice import (
 	get_total_in_party_account_currency,
 	is_overdue,
 	unlink_inter_company_doc,
-	update_linked_doc,
 	validate_inter_company_party,
 )
 from erpnext.accounts.doctype.tax_withholding_category.tax_withholding_category import (
@@ -134,44 +133,75 @@ class PurchaseInvoice(BuyingController):
 			pass
 
 	def link_internal_company(self):
+		"""Set the internal Sales Invoice this Purchase Invoice bills.
+
+		Only fills this document. The back-reference on the Sales Invoice is written on submit.
+		`Purchase Order.inter_company_order_reference` is not used, because a copied PO
+		keeps the Sales Order of the PO it was copied from.
+		"""
 		if not self.is_internal_supplier:
 			return
-		
-		po_number = next((d.purchase_order for d in self.items if d.purchase_order), None)
-		if not po_number:
-			return
-		
-		inter_so_name = frappe.get_value("Purchase Order", po_number, "inter_company_order_reference")
-		if not inter_so_name:
-			# get from sub company
-			inter_so_name = frappe.db.get_value("Sales Order", {"inter_company_order_reference":po_number, "docstatus":1})
-			if not inter_so_name:
-				return
-			frappe.db.set_value("Purchase Order", po_number, "inter_company_order_reference", inter_so_name)
-	
-		represents_company = frappe.get_value("Purchase Order", po_number, "represents_company")
-		# find inter SI if possible
-		inter_si_number = frappe.db.sql("""
-				SELECT DISTINCT sii.parent
-				FROM `tabSales Invoice Item` sii
-				JOIN `tabSales Invoice` si ON si.name = sii.parent
-				WHERE
-					sii.sales_order = %s
-					AND si.docstatus = 1
-				ORDER BY si.creation DESC
-				LIMIT 1
-			""", inter_so_name, as_dict=False)
-		
-		if not inter_si_number:
-			return
-		
-		inter_si_number = inter_si_number[0][0] if inter_si_number else None
-		if inter_si_number:
-			frappe.db.set_value("Sales Invoice", inter_si_number, "inter_company_invoice_reference", self.name)
 
-		self.inter_company_invoice_reference = inter_si_number
-		self.represents_company = represents_company
-	
+		company = frappe.db.get_value("Supplier", self.supplier, "represents_company")
+		customer = frappe.db.get_value("Customer", {"represents_company": self.company})
+		if not (company and customer):
+			return
+
+		filters = {
+			"docstatus": 1,
+			"company": company,
+			"customer": customer,
+			"is_return": cint(self.is_return),
+		}
+
+		# the supplier invoice no is the Sales Invoice no
+		si_name = self.bill_no and frappe.db.get_value("Sales Invoice", dict(filters, name=self.bill_no))
+		if not si_name and not self.inter_company_invoice_reference and not self.is_return:
+			si_name = self.get_unbilled_internal_sales_invoice(filters)
+
+		if si_name:
+			self.inter_company_invoice_reference = si_name
+			self.represents_company = company
+
+	def get_unbilled_internal_sales_invoice(self, filters):
+		"""Return the Sales Invoice made for this PO, only if there is exactly one not billed yet."""
+		purchase_orders = list({d.purchase_order for d in self.items if d.purchase_order})
+		if not purchase_orders:
+			return
+
+		sales_orders = frappe.get_all(
+			"Sales Order",
+			filters={"inter_company_order_reference": ["in", purchase_orders], "docstatus": 1},
+			pluck="name",
+		)
+		if not sales_orders:
+			return
+
+		si_names = frappe.get_all(
+			"Sales Invoice Item",
+			filters={"sales_order": ["in", sales_orders], "docstatus": 1},
+			pluck="parent",
+			distinct=True,
+		)
+		if not si_names:
+			return
+
+		si_names = frappe.get_all(
+			"Sales Invoice", filters=dict(filters, name=["in", si_names]), pluck="name"
+		)
+		billed = frappe.get_all(
+			"Purchase Invoice",
+			filters={
+				"inter_company_invoice_reference": ["in", si_names or [""]],
+				"docstatus": ["<", 2],
+				"name": ["!=", self.name],
+			},
+			pluck="inter_company_invoice_reference",
+		)
+		unbilled = [d for d in si_names if d not in billed]
+		if len(unbilled) == 1:
+			return unbilled[0]
+
 	def validate_gst_input(self):
 		if self.get("gst_input_tax") and not self.get("base_value_for_gst_input"):
 			frappe.throw(_("Please set Base Value for GST input"))
@@ -573,7 +603,13 @@ class PurchaseInvoice(BuyingController):
 			self.repost_future_sle_and_gle()
 
 		self.update_project()
-		update_linked_doc(self.doctype, self.name, self.inter_company_invoice_reference)
+		if self.inter_company_invoice_reference:
+			frappe.db.set_value(
+				"Sales Invoice",
+				self.inter_company_invoice_reference,
+				"inter_company_invoice_reference",
+				self.name,
+			)
 		self.update_advance_tax_references()
 
 		self.process_common_party_accounting()

@@ -1273,7 +1273,9 @@
   {
    "fieldname": "inter_company_invoice_reference",
    "fieldtype": "Link",
+   "ignore_link": 1,
    "label": "Inter Company Invoice Reference",
+   "no_amend_copy": 1,
    "no_copy": 1,
    "options": "Sales Invoice",
    "print_hide": 1,
@@ -1640,7 +1642,7 @@
  "idx": 204,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-04-29 18:46:45.024911",
+ "modified": "2026-12-28 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Purchase Invoice",

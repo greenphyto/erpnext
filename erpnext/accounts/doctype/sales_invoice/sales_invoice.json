@@ -1640,7 +1640,10 @@
    "fieldtype": "Link",
    "hide_days": 1,
    "hide_seconds": 1,
+   "ignore_link": 1,
    "label": "Inter Company Invoice Reference",
+   "no_amend_copy": 1,
+   "no_copy": 1,
    "options": "Purchase Invoice",
    "read_only": 1
   },
@@ -2235,7 +2238,7 @@
    "link_fieldname": "consolidated_invoice"
   }
  ],
- "modified": "2026-09-03 12:21:48.292714",
+ "modified": "2026-12-28 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Sales Invoice",
