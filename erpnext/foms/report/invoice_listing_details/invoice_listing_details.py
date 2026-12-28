@@ -24,7 +24,7 @@ class Report():
 		if self.filters.get("sales_invoice"):
 			self.cond += " and s.name = %(sales_invoice)s "
 		if self.filters.get("income_account"):
-			self.cond = " AND si.income_account = %(income_account)s "
+			self.cond += " AND si.income_account = %(income_account)s "
 
 		today = datetime.date.today()
 		first_day = today.replace(day=1)
@@ -216,6 +216,24 @@ class Report():
 			ORDER BY dd.document_date DESC			
 		""".format(self.cond_delete), self.filters, as_dict=1)
 	
+		# cancelled invoices keep the numbering history visible, without amounts
+		self.raw_data_cancelled = frappe.db.sql("""
+			SELECT
+				s.posting_date,
+				s.name AS sales_invoice,
+				'Cancelled' AS status,
+				s.customer
+			FROM
+				`tabSales Invoice` s
+					LEFT JOIN
+				`tabSales Invoice Item` si ON si.parent = s.name
+			WHERE
+				s.docstatus = 2
+				{}
+			GROUP BY s.name
+			ORDER BY s.posting_date DESC
+		""".format(self.cond), self.filters, as_dict=1)
+
 	def process_data(self):
 		self.data = []
 
@@ -266,8 +284,9 @@ class Report():
 				self.data.append(total_row_single)
 
 		if not self.filters.get("show_missing_invoice"):
-			if self.raw_data_deleted:
+			if self.raw_data_cancelled or self.raw_data_deleted:
 				self.data.append({})
+				self.data += self.raw_data_cancelled
 				self.data += self.raw_data_deleted
 
 	def execute(self):
