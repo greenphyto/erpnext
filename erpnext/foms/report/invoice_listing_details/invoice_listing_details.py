@@ -120,7 +120,7 @@ class Report():
 			WHERE 
 				s.docstatus = 1
 				{}
-			group by s.name, sod
+			group by s.name, si.name
 			ORDER BY s.posting_date desc
 		""".format(self.cond), self.filters, as_dict=1, debug=0)
 
