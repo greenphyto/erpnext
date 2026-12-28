@@ -968,3 +968,6 @@ sync_log_method = {
     11: "erpnext.controllers.foms.update_stock_entry",
     12: "erpnext.controllers.foms._update_raw_material_status",
 }
+
+# GP: these reports always run live, frappe never turns them into Prepared Report
+disable_prepared_reports = ["General Ledger"]
