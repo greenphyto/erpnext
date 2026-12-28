@@ -738,11 +738,18 @@ scheduler_events = {
 
 email_brand_image = "assets/erpnext/images/erpnext-logo.jpg"
 
-default_mail_footer = """
+# names with an underscore are not read as hooks
+from frappe import local as _local
+
+_conf = getattr(_local, "conf", None) or {}
+_site = _conf.get("hostname") or "erp.greenphyto.com"
+_site_url = _conf.get("siteurl") or (_site if "://" in _site else f"https://{_site}")
+
+default_mail_footer = f"""
 	<span>
 		Sent via
-		<a class="text-muted" href="https://frappe.io/erpnext?source=via_email_footer" target="_blank">
-			ERPNext
+		<a class="text-muted" href="{_site_url}" target="_blank">
+			{_site.split("://")[-1]}
 		</a>
 	</span>
 """

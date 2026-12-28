@@ -11,11 +11,25 @@ def get_last_email_default(doctype, docname):
 	com_db = frappe.qb.DocType("Communication")
 	doc_db = frappe.qb.DocType(doctype)
 
-	party_type = ""
+	party_type = date_field = ""
 	if doctype in ['Material Request','Purchase Order', 'Purchase Receipt', 'Purchase Invoice']:
 		party_type = "supplier"
-	elif doctype in ['Quotation', 'Sales Order', 'Sales Invoice', 'Delivery Note']:
+	elif doctype in ['Sales Order', 'Sales Invoice', 'Delivery Note']:
 		party_type = "customer"
+	elif doctype == 'Quotation':
+		party_type = "party_name"
+	elif doctype == 'Payment Entry':
+		party_type = "party"
+
+	meta = frappe.get_meta(doctype)
+	for fieldname in ("transaction_date", "posting_date"):
+		if meta.has_field(fieldname):
+			date_field = fieldname
+			break
+
+	# other doctypes have no party, so there is no earlier email to copy from
+	if not (party_type and date_field and meta.has_field(party_type)):
+		return {}
 
 	party_name = frappe.get_value(doctype, docname, party_type)
 	user = frappe.session.user
@@ -38,7 +52,7 @@ def get_last_email_default(doctype, docname):
 			(com_db.sender == user) &
 			(doc_db[party_type] == party_name)
 		)
-		.orderby(doc_db.transaction_date, order=frappe.qb.desc)  # DESC untuk terbaru
+		.orderby(doc_db[date_field], order=frappe.qb.desc)  # DESC untuk terbaru
 		.limit(1)
 	).run(as_dict=1, debug=0)
 
