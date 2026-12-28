@@ -594,7 +594,10 @@ def _update_stock_entry_receipt(log, api=None):
 		supplier_id = cint(frappe.get_value("Supplier", doc.from_supplier, "foms_id"))
 		raw_id = cint(frappe.get_value("Item", d.item_code, "foms_raw_id"))
 
-		qty = d.stock_qty
+		qty = d.transfer_qty
+
+		if not expiry_date:
+			expiry_date = add_days(getdate(), 365*3)
 
 		# need convert current PR receive to item default
 		data = {
@@ -671,6 +674,53 @@ def push_batch():
 		if res:
 			frappe.db.set_value("Batch", d.batch_no, "foms_id", res.get('id'))
 			frappe.db.set_value("Batch", d.batch_no, "foms_name", res.get('batchRefNo'))
+
+def create_foms_batch(batch_no, warehouse="", qty=0):
+	batch = frappe.get_doc("Batch", batch_no)
+	if cint(batch.foms_id):
+		return batch.foms_id
+	
+	api = FomsAPI()
+	# else sync batch
+	raw_id = frappe.get_value("Item", batch.item, "foms_raw_id")
+	if not warehouse:
+		batch_stock = get_batch_qty(batch.name)
+		wip_warehouse = get_foms_settings("wip_warehouse")
+		for d in batch_stock:
+			if d.warehouse == wip_warehouse:
+				continue
+			
+			_create_foms_batch(batch.name, d.warehouse, d.qty)
+	else:
+		_create_foms_batch(batch.name, warehouse, qty)
+
+def _create_foms_batch(batch_no, warehouse="", qty=0):
+	batch = frappe.get_doc("Batch", batch_no)
+	if cint(batch.foms_id):
+		return batch.foms_id
+	
+	api = FomsAPI()
+	# else sync batch
+	raw_id = frappe.get_value("Item", batch.item, "foms_raw_id")
+	supplier_id = cint(frappe.get_value("Supplier", batch.supplier, "foms_id"))
+	expiry_date = batch.expiry_date
+	if not expiry_date:
+		expiry_date = add_days(getdate(), 365*3)
+
+	data = {
+		"id": cint(batch.foms_id),
+		"rawMaterialId": raw_id,
+		"batchRefNo": batch.name,
+		"dateOfCreation": getdate(batch.creation),
+		"expiryDate": add_days( getdate(expiry_date), -1),
+		"warehouseId": frappe.get_value("Warehouse", warehouse, "foms_id"),
+		"supplierId": supplier_id,
+		"quantity": qty
+	}
+	res = api.update_raw_material_receipt(data)
+	if res:
+		frappe.db.set_value("Batch", batch.name, "foms_id", res.get('id'))
+		frappe.db.set_value("Batch", batch.name, "foms_name", res.get('batchRefNo'))
 
 # STOCK ENTRY
 def update_stock_entry(log, api=""):
@@ -2669,7 +2719,8 @@ FOMS_ALLOWED_MATERIAL_GROUPS = [
 	"Other Packaging",
 	"Nutrition",
 	"Seeds",
-	"Herbs"
+	"Herbs",
+	"Labels"
 ]
 
 def sync_new_raw_material_item(doc, method=""):
@@ -2733,25 +2784,22 @@ def _create_new_foms_item(item_code, api=None):
 		frappe.db.set_value("Material Group", item.material_group, "foms_id", temp.get("id"))
 		exist_group = api.get_item_category(farm_id, item.material_group)
 
-	exist_material = []
+	exist_material = {}
 	foms_category_id = 0
-	foms_variant_id = 0
 	item_variant_code = extract_variant(item.item_code)
 	for d in exist_group:
 		foms_category_id = d.get("id")
 		for x in d.get("rawMaterialVariantTypes"):
-			exist_material.append(x.get("variantTypeShortForm"))
-			if x.get("variantTypeShortForm") == item_variant_code:
-				foms_variant_id = x.get("id")
+			exist_material[x.get("variantTypeShortForm")] = x.get("id")
 	
-	# check product variance
-	if item_variant_code and item_variant_code not in exist_material:
-		temp = api.create_product_variant(item.foms_variant_id, foms_category_id, item.item_name, item_variant_code)
-		item.db_set("foms_variant_id", temp.get("id") or item.foms_variant_id)
-		foms_variant_id = temp.get("id")
-	else:
-		if not item.foms_variant_id:
-			item.db_set("foms_variant_id", foms_variant_id)
+	# check product variance, variant ID saved on item can be stale (not exists on FOMS)
+	foms_variant_id = exist_material.get(item_variant_code) or 0
+	if item_variant_code and not foms_variant_id:
+		temp = api.create_product_variant(0, foms_category_id, item.item_name, item_variant_code)
+		foms_variant_id = (temp or {}).get("id") or 0
+
+	if foms_variant_id:
+		item.db_set("foms_variant_id", foms_variant_id)
 
 	# check product
 	default_safety_level = 1000
@@ -2769,7 +2817,7 @@ def _create_new_foms_item(item_code, api=None):
 		"rawMaterialName": item.item_name,
 		"rawMaterialDescription": strip_html_tags(item.description),
 		"rawMaterialTypeId": foms_category_id,
-		"rawMaterialVariantTypeId": item.foms_variant_id,
+		"rawMaterialVariantTypeId": foms_variant_id,
 		"unitOfMeasurement": foms_uom,
 		"safetyLevel": item.safety_stock or default_safety_level,
 		"requestLeadTime": item.lead_time_days or 21,
