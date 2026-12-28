@@ -254,6 +254,9 @@ def execute(filters=None):
 		prev_pl_filters = copy.deepcopy(filters)
 		prev_pl_filters.from_fiscal_year = prev_fy
 		prev_pl_filters.to_fiscal_year = prev_fy
+		# the previous year column is always the full year
+		prev_pl_filters.month = None
+		prev_pl_filters.to_month = None
 		prev_pl_data = get_pl_report_data(prev_pl_filters)
 
 	# Build report rows

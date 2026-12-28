@@ -25,6 +25,8 @@ def execute(filters=None):
 		filters.filter_based_on,
 		filters.periodicity,
 		company=filters.company,
+		month=filters.month,
+		to_month=filters.to_month,
 	)
 
 	income = get_data(
@@ -136,6 +138,7 @@ def get_net_profit_loss(income, expense, period_list, company, currency=None, co
 		"account_name": "'" + _("Profit for the year") + "'",
 		"account": "'" + _("Profit for the year") + "'",
 		"warn_if_negative": True,
+		"profit_data": 1,  # Balance Sheet Greenphyto and Balance Sheet Malaysia look for this row
 		"currency": currency or frappe.get_cached_value("Company", company, "default_currency"),
 	}
 

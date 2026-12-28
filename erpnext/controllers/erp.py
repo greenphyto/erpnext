@@ -1100,7 +1100,8 @@ def _trial_balance_different_issue(company):
 	report_data = run('Trial Balance', filters=filters)
 	if report_data and report_data.get("result"):
 		summmary_data = report_data.get("result")[-1]
-		diff = abs(summmary_data['closing_credit'])
+		# the last row is the Total row; v15 has no separate Difference row
+		diff = abs(flt(summmary_data['closing_debit']) - flt(summmary_data['closing_credit']))
 		if diff > allowed_value:
 			# Send Notif
 			if frappe.db.get_value("Notification", "Difference on Trial Balance", "enabled"):
