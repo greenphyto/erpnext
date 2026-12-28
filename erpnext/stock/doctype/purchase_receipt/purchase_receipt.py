@@ -1129,7 +1129,10 @@ def update_billing_percentage(pr_doc, update_modified=True, adjust_incoming_rate
 	over_billing_allowance = frappe.db.get_single_value("Accounts Settings", "over_billing_allowance")
 
 	total_amount, total_billed_amount, pi_landed_cost_amount = 0, 0, 0
-	item_wise_returned_qty = get_item_wise_returned_qty(pr_doc)
+	# item.amount covers the accepted qty only, so returns of rejected qty do not reduce it
+	item_wise_returned_qty = get_item_wise_returned_qty(
+		pr_doc, accepted_only=buying_settings.bill_for_rejected_quantity_in_purchase_invoice
+	)
 
 	if adjust_incoming_rate:
 		item_wise_billed_qty = get_billed_qty_against_purchase_receipt(pr_doc)
@@ -1138,8 +1141,6 @@ def update_billing_percentage(pr_doc, update_modified=True, adjust_incoming_rate
 		returned_qty = flt(item_wise_returned_qty.get(item.name))
 		returned_amount = flt(returned_qty) * flt(item.rate)
 		pending_amount = flt(item.amount) - returned_amount
-		if buying_settings.bill_for_rejected_quantity_in_purchase_invoice:
-			pending_amount = flt(item.amount)
 
 		total_billable_amount = abs(flt(item.amount))
 		if pending_amount > 0:
@@ -1221,8 +1222,15 @@ def adjust_incoming_rate_for_pr(doc):
 	doc.repost_future_sle_and_gle(force=True)
 
 
-def get_item_wise_returned_qty(pr_doc):
+def get_item_wise_returned_qty(pr_doc, accepted_only=False):
 	items = [d.name for d in pr_doc.items]
+	filters = [
+		["Purchase Receipt", "docstatus", "=", 1],
+		["Purchase Receipt", "is_return", "=", 1],
+		["Purchase Receipt Item", "purchase_receipt_item", "in", items],
+	]
+	if accepted_only:
+		filters.append(["Purchase Receipt Item", "return_qty_from_rejected_warehouse", "=", 0])
 
 	return frappe._dict(
 		frappe.get_all(
@@ -1231,11 +1239,7 @@ def get_item_wise_returned_qty(pr_doc):
 				"`tabPurchase Receipt Item`.purchase_receipt_item",
 				"sum(abs(`tabPurchase Receipt Item`.qty)) as qty",
 			],
-			filters=[
-				["Purchase Receipt", "docstatus", "=", 1],
-				["Purchase Receipt", "is_return", "=", 1],
-				["Purchase Receipt Item", "purchase_receipt_item", "in", items],
-			],
+			filters=filters,
 			group_by="`tabPurchase Receipt Item`.purchase_receipt_item",
 			as_list=1,
 		)
@@ -1280,17 +1284,14 @@ def make_purchase_invoice(source_name, target_doc=None, args=None):
 		returned_qty_map[source_doc.name] = returned_qty
 
 	def get_pending_qty(item_row):
-		qty = item_row.qty
-		if frappe.db.get_single_value("Buying Settings", "bill_for_rejected_quantity_in_purchase_invoice"):
-			qty = item_row.received_qty
-
+		bill_rejected_qty = frappe.db.get_single_value(
+			"Buying Settings", "bill_for_rejected_quantity_in_purchase_invoice"
+		)
+		qty = item_row.received_qty if bill_rejected_qty else item_row.qty
 		pending_qty = qty - invoiced_qty_map.get(item_row.name, 0)
 
-		if frappe.db.get_single_value("Buying Settings", "bill_for_rejected_quantity_in_purchase_invoice"):
-			return pending_qty, 0
-
 		returned_qty = flt(returned_qty_map.get(item_row.name, 0))
-		if item_row.rejected_qty and returned_qty:
+		if item_row.rejected_qty and returned_qty and not bill_rejected_qty:
 			returned_qty -= item_row.rejected_qty
 
 		if returned_qty:

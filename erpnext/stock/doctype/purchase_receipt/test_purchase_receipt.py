@@ -4794,6 +4794,45 @@ class TestPurchaseReceipt(FrappeTestCase):
 		self.assertEqual(stk_ledger.incoming_rate, 120)
 		self.assertEqual(stk_ledger.stock_value_difference, 600)
 
+	@change_settings("Buying Settings", {"bill_for_rejected_quantity_in_purchase_invoice": 1})
+	def test_returned_qty_is_not_billed_again(self):
+		from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_return
+
+		def make_return(pr, qty):
+			return_pr = make_purchase_return(pr.name)
+			return_pr.items[0].qty = return_pr.items[0].received_qty = -1 * qty
+			return_pr.insert()
+			frappe.get_doc("Purchase Receipt", return_pr.name).submit()
+
+		# returned after billing: the debit note closes the receipt
+		pr = make_purchase_receipt(qty=10, rate=20)
+		pi = make_purchase_invoice(pr.name)
+		pi.insert()
+		pi.submit()
+		make_return(pr, 4)
+
+		debit_note = make_debit_note(pi.name)
+		debit_note.items[0].qty = debit_note.items[0].received_qty = -4
+		debit_note.insert()
+		debit_note.submit()
+
+		pr.reload()
+		self.assertEqual(pr.items[0].billed_amt, 120)
+		self.assertEqual(pr.per_billed, 100)
+		self.assertEqual(pr.status, "Completed")
+		self.assertRaises(frappe.ValidationError, make_purchase_invoice, pr.name)
+
+		# returned before billing: only the rest is billed
+		pr = make_purchase_receipt(qty=10, rate=20)
+		make_return(pr, 4)
+		pi = make_purchase_invoice(pr.name)
+		self.assertEqual(pi.items[0].qty, 6)
+		pi.insert()
+		pi.submit()
+		pr.reload()
+		self.assertEqual(pr.per_billed, 100)
+
 
 def prepare_data_for_internal_transfer():
 	from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_internal_supplier
