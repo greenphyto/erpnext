@@ -37,27 +37,15 @@ def get_default_currency():
 
 
 def get_default_cost_center(company, account=None):
-	"""Returns the default cost center of the company, optionally considering account mapping"""
-	if not company:
+	"""Returns the Cost Center of the account, from Account or Cost Center Mapping.
+
+	GP: there is no fallback to the company cost center, a Profit and Loss entry without one is blocked."""
+	if not company or not account:
 		return None
 
-	if account:
-		account_cost_center = frappe.get_cached_value("Account", account, "cost_center")
-		if account_cost_center:
-			return account_cost_center
-
-		mapping_cost_center = frappe.db.get_value("Cost Center Mapping", {
-			"company": company,
-			"account": account,
-		}, "cost_center")
-		if mapping_cost_center:
-			return mapping_cost_center
-
-	if not frappe.flags.company_cost_center:
-		frappe.flags.company_cost_center = {}
-	if company not in frappe.flags.company_cost_center:
-		frappe.flags.company_cost_center[company] = frappe.get_cached_value("Company", company, "cost_center")
-	return frappe.flags.company_cost_center[company]
+	return frappe.get_cached_value("Account", account, "cost_center") or frappe.db.get_value(
+		"Cost Center Mapping", {"company": company, "account": account}, "cost_center"
+	)
 
 
 def get_company_currency(company):

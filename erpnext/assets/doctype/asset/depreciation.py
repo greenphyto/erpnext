@@ -286,7 +286,7 @@ def _make_journal_entry_for_depreciation(
 		"credit_in_account_currency": depr_schedule.depreciation_amount,
 		"reference_type": "Asset",
 		"reference_name": asset.name,
-		"cost_center": depreciation_cost_center,
+		"cost_center": erpnext.get_default_cost_center(asset.company, credit_account) or depreciation_cost_center,
 	}
 
 	debit_entry = {
@@ -294,7 +294,7 @@ def _make_journal_entry_for_depreciation(
 		"debit_in_account_currency": depr_schedule.depreciation_amount,
 		"reference_type": "Asset",
 		"reference_name": asset.name,
-		"cost_center": depreciation_cost_center,
+		"cost_center": erpnext.get_default_cost_center(asset.company, debit_account) or depreciation_cost_center,
 	}
 
 	for dimension in accounting_dimensions:

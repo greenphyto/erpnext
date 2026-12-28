@@ -256,6 +256,8 @@ class AccountsController(TransactionBase):
 
 		self.set_taxes_and_charges()
 
+		self.set_cost_center_by_settings()
+
 		if self.meta.get_field("currency"):
 			self.calculate_taxes_and_totals()
 
@@ -1361,6 +1363,18 @@ class AccountsController(TransactionBase):
 		gl_dict.update(dimension_dict)
 		gl_dict.update(args)
 
+		if gl_dict.account and self.doctype in (
+			"Journal Entry",
+			"Purchase Invoice",
+			"Purchase Receipt",
+			"Sales Invoice",
+			"Stock Entry",
+			"Stock Reconciliation",
+		):
+			gl_dict.cost_center = self.resolve_cost_center_from_settings(
+				gl_dict.account, gl_dict.get("cost_center")
+			)
+
 		if not account_currency:
 			account_currency = get_account_currency(gl_dict.account)
 
@@ -1452,6 +1466,35 @@ class AccountsController(TransactionBase):
 					"For Return Invoices with Stock effect, '0' qty Items are not allowed. Following rows are affected: {0}"
 				).format(frappe.bold(comma_and(["#" + str(x.idx) for x in rows])))
 			)
+
+	def set_cost_center_by_settings(self):
+		"""GP: item rows take the cost center of their account"""
+		if self.doctype == "Sales Invoice":
+			account_field = "income_account"
+		elif self.doctype in ("Delivery Note", "Purchase Order", "Purchase Invoice", "Purchase Receipt"):
+			account_field = "expense_account"
+		else:
+			return
+
+		from erpnext.accounts.utils import get_cost_center_from_account
+
+		for d in self.get("items"):
+			if not d.get(account_field):
+				continue
+
+			res = get_cost_center_from_account(d.get(account_field), self.company)
+			if res.get("value"):
+				d.cost_center = res.get("value")
+
+	def resolve_cost_center_from_settings(self, account, cost_center):
+		"""GP: an empty or company default cost center is replaced by the Cost Center Mapping of the account"""
+		if cost_center and cost_center != frappe.get_cached_value("Company", self.company, "cost_center"):
+			return cost_center
+
+		mapped = frappe.db.get_value(
+			"Cost Center Mapping", {"company": self.company, "account": account}, "cost_center"
+		)
+		return mapped or cost_center
 
 	def validate_qty_is_not_zero(self):
 		if self.flags.allow_zero_qty:

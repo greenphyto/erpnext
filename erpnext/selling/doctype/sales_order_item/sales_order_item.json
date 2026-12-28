@@ -966,7 +966,6 @@
   },
   {
    "allow_on_submit": 1,
-   "default": ":Company",
    "fieldname": "cost_center",
    "fieldtype": "Link",
    "label": "Cost Center",
@@ -1119,7 +1118,7 @@
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-07-29 08:46:06.575197",
+ "modified": "2026-12-28 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Sales Order Item",

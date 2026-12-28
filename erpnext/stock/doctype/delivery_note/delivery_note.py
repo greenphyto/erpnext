@@ -944,6 +944,16 @@ def make_sales_invoice(source_name, target_doc=None, args=None):
 					# or the discount carried over from the Delivery Note brings the old rate back
 					item.discount_percentage = item.discount_amount = item.margin_rate_or_amount = 0
 
+		# GP: the invoice posts to the income account, take its cost center
+		from erpnext.accounts.utils import get_cost_center_from_account
+
+		for item in target.get("items"):
+			account = item.income_account or item.expense_account
+			if account:
+				res = get_cost_center_from_account(account, target.company)
+				if res.get("lock"):
+					item.cost_center = res.get("value")
+
 		target.run_method("calculate_taxes_and_totals")
 
 		# set company address

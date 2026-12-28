@@ -441,6 +441,15 @@ def get_basic_details(args, item, overwrite_warehouse=True):
 	if args.get("batch_no") and item.name != frappe.get_cached_value("Batch", args.get("batch_no"), "item"):
 		args["batch_no"] = ""
 
+	income_account = get_default_income_account(args, item_defaults, item_group_defaults, brand_defaults)
+	expense_account = expense_account or get_default_expense_account(
+		args, item_defaults, item_group_defaults, brand_defaults
+	)
+	# GP: sales post to the income account, its cost center applies
+	cost_center_account = expense_account
+	if args.get("doctype") in sales_doctypes and income_account:
+		cost_center_account = income_account
+
 	out = frappe._dict(
 		{
 			"item_code": item.name,
@@ -448,18 +457,17 @@ def get_basic_details(args, item, overwrite_warehouse=True):
 			"description": cstr(item.description).strip(),
 			"image": cstr(item.image).strip(),
 			"warehouse": warehouse,
-			"income_account": get_default_income_account(
-				args, item_defaults, item_group_defaults, brand_defaults
-			),
-			"expense_account": expense_account
-			or get_default_expense_account(args, item_defaults, item_group_defaults, brand_defaults),
+			"income_account": income_account,
+			"expense_account": expense_account,
 			"discount_account": get_default_discount_account(
 				args, item_defaults, item_group_defaults, brand_defaults
 			),
 			"provisional_expense_account": get_provisional_account(
 				args, item_defaults, item_group_defaults, brand_defaults
 			),
-			"cost_center": get_default_cost_center(args, item_defaults, item_group_defaults, brand_defaults),
+			"cost_center": get_default_cost_center(
+				args, item_defaults, item_group_defaults, brand_defaults, account=cost_center_account
+			),
 			"has_serial_no": item.has_serial_no,
 			"has_batch_no": item.has_batch_no,
 			"batch_no": args.get("batch_no"),
@@ -858,11 +866,20 @@ def get_default_deferred_account(args, item, fieldname=None):
 		return None
 
 
-def get_default_cost_center(args, item=None, item_group=None, brand=None, company=None):
+def get_default_cost_center(args, item=None, item_group=None, brand=None, company=None, account=None):
 	cost_center = None
 
 	if not company and args.get("company"):
 		company = args.get("company")
+
+	# GP: the cost center of the account (Account or Cost Center Mapping) wins,
+	# and a balance sheet account without one gets none
+	if account:
+		from erpnext.accounts.utils import get_cost_center_from_account
+
+		res = get_cost_center_from_account(account, company)
+		if res.get("lock"):
+			return res.get("value")
 
 	if args.get("project"):
 		cost_center = frappe.db.get_value("Project", args.get("project"), "cost_center", cache=True)
@@ -900,9 +917,6 @@ def get_default_cost_center(args, item=None, item_group=None, brand=None, compan
 
 	if company and cost_center and frappe.get_cached_value("Cost Center", cost_center, "company") != company:
 		return None
-
-	if not cost_center and company:
-		cost_center = frappe.get_cached_value("Company", company, "cost_center")
 
 	return cost_center
 
