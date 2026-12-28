@@ -194,7 +194,15 @@ def get_gl_entries(filters, accounting_dimensions):
 			voucher_type, voucher_subtype, voucher_no, {dimension_fields}
 			cost_center, project, {transaction_currency_fields}
 			against_voucher_type, against_voucher, account_currency,
-			against, is_opening, creation {select_fields}
+			against, is_opening, creation,
+			case voucher_type
+				when 'Sales Invoice' then (
+					select group_concat(distinct item_name order by idx separator ', ')
+					from `tabSales Invoice Item` where parent = `tabGL Entry`.voucher_no)
+				when 'Purchase Invoice' then (
+					select group_concat(distinct item_name order by idx separator ', ')
+					from `tabPurchase Invoice Item` where parent = `tabGL Entry`.voucher_no)
+			end as description {select_fields}
 		from `tabGL Entry`
 		where company=%(company)s {get_conditions(filters)}
 		{order_by_statement}
@@ -769,6 +777,9 @@ def get_columns(filters):
 			{"label": _("Supplier Invoice No"), "fieldname": "bill_no", "fieldtype": "Data", "width": 100},
 		]
 	)
+
+	# GP: item names of the source invoice
+	columns.append({"label": _("Description"), "fieldname": "description", "width": 400})
 
 	if filters.get("show_remarks"):
 		columns.extend([{"label": _("Remarks"), "fieldname": "remarks", "width": 400}])
