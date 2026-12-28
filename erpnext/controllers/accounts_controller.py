@@ -2167,7 +2167,7 @@ class AccountsController(TransactionBase):
 									discount_amount, item.precision("discount_amount")
 								),
 								"cost_center": item.cost_center,
-								"project": item.project,
+								"project": item.project or self.project,
 							},
 							account_currency,
 							item=item,
