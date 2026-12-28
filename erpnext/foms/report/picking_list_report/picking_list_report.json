@@ -1,5 +1,6 @@
 {
  "add_total_row": 0,
+ "add_translate_data": 0,
  "columns": [],
  "creation": "2025-12-24 16:58:29.155246",
  "disable_prepared_report": 1,
@@ -9,14 +10,14 @@
  "filters": [],
  "idx": 0,
  "is_standard": "Yes",
- "letter_head": "Greenphyto",
- "modified": "2025-12-29 15:41:54.634720",
+ "letter_head": null,
+ "modified": "2026-12-28 16:29:37.030110",
  "modified_by": "Administrator",
  "module": "FOMS",
  "name": "Picking List Report",
  "owner": "Administrator",
- "prepared_report": 1,
- "ref_doctype": "Pick List",
+ "prepared_report": 0,
+ "ref_doctype": "Delivery Note",
  "report_name": "Picking List Report",
  "report_type": "Script Report",
  "roles": [
@@ -35,5 +36,6 @@
   {
    "role": "Stock (View Only)"
   }
- ]
+ ],
+ "timeout": 0
 }

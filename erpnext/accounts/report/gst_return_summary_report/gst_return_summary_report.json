@@ -1,5 +1,6 @@
 {
  "add_total_row": 0,
+ "add_translate_data": 0,
  "columns": [],
  "creation": "2022-10-27 13:52:10.482592",
  "disable_prepared_report": 1,
@@ -9,15 +10,16 @@
  "filters": [],
  "idx": 0,
  "is_standard": "Yes",
- "letter_head": "Greenphyto",
- "modified": "2025-10-29 11:15:09.836287",
+ "letter_head": null,
+ "modified": "2026-12-28 16:29:37.116841",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "GST Return Summary Report",
  "owner": "Administrator",
- "prepared_report": 1,
+ "prepared_report": 0,
  "ref_doctype": "GL Entry",
  "report_name": "GST Return Summary Report",
  "report_type": "Script Report",
- "roles": []
+ "roles": [],
+ "timeout": 0
 }
