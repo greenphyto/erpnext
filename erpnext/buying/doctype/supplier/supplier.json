@@ -201,7 +201,8 @@
    "default": "0",
    "fieldname": "disabled",
    "fieldtype": "Check",
-   "label": "Disabled"
+   "label": "Disabled",
+   "no_copy": 1
   },
   {
    "default": "0",
@@ -496,6 +497,7 @@
    "in_preview": 1,
    "in_standard_filter": 1,
    "label": "Supplier Code",
+   "no_copy": 1,
    "read_only_depends_on": "eval:doc.foms_id"
   },
   {
@@ -504,7 +506,7 @@
    "fieldname": "supplier_code_series",
    "fieldtype": "Select",
    "label": "Supplier Code Series",
-   "options": "S0.####\nS1.####\nS2.####\nMYS0.####\nMYS1.####"
+   "options": "S0.####\nS1.####\nS2.####\nS3.####\nMYS0.####\nMYS1.####\nMYS2.####\nMYS3.####"
   },
   {
    "fieldname": "foms_id",
@@ -518,6 +520,7 @@
    "fieldname": "foms_name",
    "fieldtype": "Data",
    "label": "FOMS Name",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -583,7 +586,7 @@
    "link_fieldname": "party"
   }
  ],
- "modified": "2026-07-29 08:46:06.575197",
+ "modified": "2026-12-28 08:35:44.000000",
  "modified_by": "Administrator",
  "module": "Buying",
  "name": "Supplier",

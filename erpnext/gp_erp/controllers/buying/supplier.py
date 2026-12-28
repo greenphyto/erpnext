@@ -5,9 +5,18 @@ from frappe.utils import cstr
 from frappe.model.naming import parse_naming_series
 
 from erpnext.buying.doctype.supplier.supplier import Supplier
+from erpnext.gp_erp.doctype.bank_number.bank_number import load_bank_list
 
 
 class SupplierGP(Supplier):
+    def onload(self):
+        super(SupplierGP, self).onload()
+        load_bank_list(self)
+
+    def on_trash(self):
+        super(SupplierGP, self).on_trash()
+        frappe.db.delete("Party Specific Item", {"party_type": "Supplier", "party": self.name})
+
     def validate(self):
         self.set_code()
         self.update_series()

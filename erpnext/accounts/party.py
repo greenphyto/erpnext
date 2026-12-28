@@ -438,6 +438,21 @@ def set_account_and_due_date(party, account, party_type, company, posting_date, 
 	return out
 
 
+def get_account_by_supplier_code(supplier: str, company: str) -> str | None:
+	"""GP: payable account mapped to the supplier code series in Buying Settings."""
+	code = frappe.get_cached_value("Supplier", supplier, "supplier_code")
+	if not code:
+		return None
+
+	rows = frappe.get_all(
+		"Supplier Code Account",
+		filters={"parent": "Buying Settings", "company": company},
+		fields=["code", "account"],
+		order_by="idx",
+	)
+	return next((d.account for d in rows if d.code.replace(".", "") in code), None)
+
+
 @frappe.whitelist()
 def get_party_account(party_type, party=None, company=None, include_advance=False):
 	"""Returns the account for the given `party`.
@@ -468,6 +483,9 @@ def get_party_account(party_type, party=None, company=None, include_advance=Fals
 			{"parenttype": party_group_doctype, "parent": group, "company": company},
 			"account",
 		)
+
+	if not account and party_type == "Supplier":
+		account = get_account_by_supplier_code(party, company)
 
 	if not account and party_type in ["Customer", "Supplier"]:
 		default_account_name = (
