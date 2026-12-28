@@ -661,18 +661,17 @@ class LazadaDelivery(TransactionBase):
             target.set_target_warehouse = frappe.db.get_single_value("Lazada Settings", "default_warehouse")
             default_expense = frappe.db.get_value("Company", target.company, "default_expense_account")
             default_cost_center = frappe.db.get_value("Company", target.company, "cost_center")
-            # Set tax template
-            tax_template = frappe.db.get_value("Sales Taxes and Charges Template", {"company": target.company}, "name")
-            if tax_template:
-                target.taxes_and_charges = tax_template
-                target.taxes = []
-                tax_rows = frappe.get_all("Sales Taxes and Charges",
-                    filters={"parent": tax_template},
-                    fields=["charge_type", "account_head", "rate", "cost_center", "description"],
-                    order_by="idx asc"
-                )
-                for t in tax_rows:
-                    target.append("taxes", t)
+            # Keep the GST of the Sales Order; a template picked by company alone can have an old rate
+            target.taxes_and_charges = source.taxes_and_charges
+            target.taxes = []
+            for t in source.taxes:
+                target.append("taxes", {
+                    "charge_type": t.charge_type,
+                    "account_head": t.account_head,
+                    "rate": t.rate,
+                    "cost_center": t.cost_center,
+                    "description": t.description,
+                })
             for row in target.get("items"):
                 if not row.warehouse:
                     row.warehouse = frappe.db.get_value("Company", target.company, "default_warehouse")
@@ -734,8 +733,9 @@ class LazadaDelivery(TransactionBase):
                         "description": t.description,
                     })
             elif not target.taxes_and_charges:
+                # No default template: leave it empty, the user must choose the rate
                 tax_template = frappe.db.get_value("Sales Taxes and Charges Template",
-                    {"company": target.company}, "name")
+                    {"company": target.company, "is_default": 1, "disabled": 0}, "name")
                 if tax_template:
                     target.taxes_and_charges = tax_template
                     tax_rows = frappe.get_all("Sales Taxes and Charges",
