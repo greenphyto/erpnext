@@ -101,7 +101,7 @@ LIABILITY_NON_CURRENT = [
 	]),
 ]
 
-EQUITY_ACCOUNTS = ["300000", "310000", "320000", "340000"]
+EQUITY_ACCOUNTS = ["300000", "310000", "320000", "340000", "350000"]
 
 
 def get_prev_fiscal_year(fiscal_year):
