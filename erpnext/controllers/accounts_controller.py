@@ -212,7 +212,7 @@ class AccountsController(TransactionBase):
 				frappe.msgprint(msg)
 
 	def validate(self):
-		if not self.get("is_return") and not self.get("is_debit_note"):
+		if not (self.get("is_return") or self.get("is_debit_note") or self.get("debit_note_transaction")):
 			self.validate_qty_is_not_zero()
 
 		if (

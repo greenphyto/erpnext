@@ -5,7 +5,7 @@
 import frappe
 import frappe.share
 from frappe import _
-from frappe.utils import cint, flt, get_time, now_datetime
+from frappe.utils import cint, flt, get_datetime, get_time, now_datetime
 
 from erpnext.controllers.status_updater import StatusUpdater
 
@@ -29,6 +29,12 @@ class TransactionBase(StatusUpdater):
 				get_time(self.posting_time)
 			except ValueError:
 				frappe.throw(_("Invalid Posting Time"))
+
+		self.set_posting_datetime()
+
+	def set_posting_datetime(self):
+		if self.meta.get_field("posting_datetime"):
+			self.posting_datetime = get_datetime(f"{self.posting_date} {self.posting_time or '00:00:00'}")
 
 	def validate_uom_is_integer(self, uom_field, qty_fields, child_dt=None):
 		validate_uom_is_integer(self, uom_field, qty_fields, child_dt)

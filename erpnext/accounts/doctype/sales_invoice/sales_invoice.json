@@ -11,14 +11,18 @@
   "naming_series",
   "customer",
   "customer_name",
+  "po_no",
+  "po_date",
   "donor_name",
   "delivery_note",
   "tax_id",
   "company",
   "company_tax_id",
+  "consignment_request",
   "column_break1",
   "posting_date",
   "posting_time",
+  "posting_datetime",
   "set_posting_time",
   "due_date",
   "column_break_14",
@@ -31,16 +35,17 @@
   "update_billed_amount_in_sales_order",
   "update_billed_amount_in_delivery_note",
   "is_debit_note",
+  "debit_note_transaction",
+  "is_pledge",
   "is_lazada_order",
   "amended_from",
-  "customer_po_details",
-  "po_no",
-  "column_break_23",
-  "po_date",
   "accounting_dimensions_section",
   "cost_center",
   "dimension_col_break",
   "project",
+  "column_break_27",
+  "campaign",
+  "source",
   "currency_and_price_list",
   "currency",
   "conversion_rate",
@@ -49,10 +54,6 @@
   "price_list_currency",
   "plc_conversion_rate",
   "ignore_pricing_rule",
-  "non_package_item",
-  "non_stock_item",
-  "col_break_46",
-  "is_carton_order",
   "items_section",
   "scan_barcode",
   "update_stock",
@@ -61,6 +62,11 @@
   "set_warehouse",
   "set_target_warehouse",
   "section_break_42",
+  "non_package_item",
+  "non_stock_item",
+  "col_break_46",
+  "is_carton_order",
+  "sec_break_48",
   "items",
   "section_break_30",
   "total_qty",
@@ -72,11 +78,11 @@
   "total",
   "net_total",
   "taxes_section",
-  "tax_category",
   "taxes_and_charges",
   "column_break_38",
   "shipping_rule",
   "column_break_55",
+  "tax_category",
   "incoterm",
   "named_place",
   "section_break_40",
@@ -165,14 +171,15 @@
   "territory",
   "shipping_address_section",
   "shipping_address_name",
+  "outlet_name",
   "shipping_address",
   "shipping_addr_col_break",
   "dispatch_address_name",
   "dispatch_address",
   "company_address_section",
   "company_address",
-  "company_address_display",
   "company_addr_col_break",
+  "company_address_display",
   "company_contact_person",
   "terms_tab",
   "payment_schedule_section",
@@ -183,6 +190,8 @@
   "tc_name",
   "terms",
   "more_info_tab",
+  "customer_po_details",
+  "column_break_23",
   "more_info",
   "debit_to",
   "party_account_currency",
@@ -214,9 +223,7 @@
   "more_information",
   "status",
   "inter_company_invoice_reference",
-  "campaign",
   "represents_company",
-  "source",
   "customer_group",
   "col_break23",
   "is_internal_customer",
@@ -288,6 +295,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fetch_from": "customer.tax_id",
    "fieldname": "tax_id",
    "fieldtype": "Data",
@@ -410,6 +418,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "due_date",
    "fieldtype": "Date",
    "hide_days": 1,
@@ -456,6 +465,7 @@
    "label": "Update Billed Amount in Sales Order"
   },
   {
+   "allow_on_submit": 1,
    "collapsible": 1,
    "collapsible_depends_on": "po_no",
    "fieldname": "customer_po_details",
@@ -496,6 +506,7 @@
    "label": "Billing Address"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "customer_address",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -505,6 +516,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "address_display",
    "fieldtype": "Small Text",
    "hide_days": 1,
@@ -513,6 +525,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "contact_person",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -523,6 +536,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "contact_display",
    "fieldtype": "Small Text",
    "hide_days": 1,
@@ -531,6 +545,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "contact_mobile",
    "fieldtype": "Small Text",
    "hidden": 1,
@@ -541,6 +556,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "contact_email",
    "fieldtype": "Data",
    "hidden": 1,
@@ -552,6 +568,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "territory",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -567,6 +584,7 @@
    "hide_seconds": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "shipping_address_name",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -576,6 +594,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "shipping_address",
    "fieldtype": "Small Text",
    "hide_days": 1,
@@ -585,6 +604,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "company_address",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -594,6 +614,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "company_address_display",
    "fieldtype": "Small Text",
    "hide_days": 1,
@@ -727,6 +748,7 @@
   },
   {
    "allow_bulk_edit": 1,
+   "allow_on_submit": 1,
    "fieldname": "items",
    "fieldtype": "Table",
    "hide_days": 1,
@@ -754,6 +776,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "packed_items",
    "fieldname": "packing_list",
    "fieldtype": "Section Break",
@@ -764,6 +787,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "packed_items",
    "fieldname": "packed_items",
    "fieldtype": "Table",
@@ -913,6 +937,7 @@
    "hide_seconds": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "shipping_rule",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -1242,6 +1267,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "in_words",
    "fieldtype": "Small Text",
    "hide_days": 1,
@@ -1326,6 +1352,7 @@
    "label": "Payment Terms"
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "eval:(!doc.is_pos && !doc.is_return)",
    "fieldname": "payment_terms_template",
    "fieldtype": "Link",
@@ -1337,6 +1364,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "eval:(!doc.is_pos && !doc.is_return)",
    "fieldname": "payment_schedule",
    "fieldtype": "Table",
@@ -1448,6 +1476,7 @@
    "hide_seconds": 1
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "is_pos",
    "fieldname": "change_amount",
    "fieldtype": "Currency",
@@ -1535,6 +1564,7 @@
    "oldfieldtype": "Section Break"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "tc_name",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -1546,6 +1576,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "terms",
    "fieldtype": "Text Editor",
    "hide_days": 1,
@@ -1555,6 +1586,7 @@
    "oldfieldtype": "Text Editor"
   },
   {
+   "allow_on_submit": 1,
    "collapsible": 1,
    "fieldname": "edit_printing_settings",
    "fieldtype": "Section Break",
@@ -1585,6 +1617,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "language",
    "fieldtype": "Data",
    "hide_days": 1,
@@ -1644,6 +1677,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "campaign",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -1655,6 +1689,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "default": "0",
    "fieldname": "is_discounted",
    "fieldtype": "Check",
@@ -1686,6 +1721,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "source",
    "fieldtype": "Link",
    "hide_days": 1,
@@ -1755,6 +1791,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "remarks",
    "fieldtype": "Small Text",
    "hide_days": 1,
@@ -1933,6 +1970,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "default": "0",
    "fetch_from": "customer.is_internal_customer",
    "fieldname": "is_internal_customer",
@@ -1943,6 +1981,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fetch_from": "company.tax_id",
    "fieldname": "company_tax_id",
    "fieldtype": "Data",
@@ -1960,6 +1999,7 @@
    "options": "Account"
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "eval:doc.is_internal_customer",
    "description": "Company which internal customer represents",
    "fetch_from": "customer.represents_company",
@@ -2059,7 +2099,7 @@
   {
    "fieldname": "contact_and_address_tab",
    "fieldtype": "Tab Break",
-   "label": "Address & Contact"
+   "label": "Contact & Address"
   },
   {
    "fieldname": "payments_tab",
@@ -2135,7 +2175,7 @@
   {
    "collapsible": 1,
    "collapsible_depends_on": "write_off_amount",
-   "depends_on": "is_pos",
+   "depends_on": "grand_total",
    "fieldname": "write_off_section",
    "fieldtype": "Section Break",
    "hide_days": 1,
@@ -2201,7 +2241,7 @@
    "label": "Last Scanned Warehouse"
   },
   {
-   "default": "0",
+   "default": "1",
    "fieldname": "non_package_item",
    "fieldtype": "Check",
    "label": "Non Package Item"
@@ -2222,6 +2262,59 @@
    "fieldname": "is_carton_order",
    "fieldtype": "Check",
    "label": "Is Carton Order"
+  },
+  {
+   "depends_on": "eval:doc.is_pledge",
+   "fieldname": "donor_name",
+   "fieldtype": "Data",
+   "label": "Donor Name"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "delivery_note",
+   "fieldtype": "Data",
+   "label": "Delivery Note"
+  },
+  {
+   "fieldname": "consignment_request",
+   "fieldtype": "Link",
+   "label": "Consignment Request",
+   "options": "Consignment Request",
+   "read_only": 1
+  },
+  {
+   "fieldname": "posting_datetime",
+   "fieldtype": "Datetime",
+   "label": "Posting Date & Time",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "debit_note_transaction",
+   "fieldtype": "Check",
+   "label": "Debit Note Transaction (without reference document)"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_pledge",
+   "fieldtype": "Check",
+   "label": "For Pledge"
+  },
+  {
+   "fieldname": "column_break_27",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sec_break_48",
+   "fieldtype": "Section Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "fetch_from": "shipping_address_name.outlet_name",
+   "fieldname": "outlet_name",
+   "fieldtype": "Data",
+   "label": "Outlet Name",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
@@ -2235,7 +2328,7 @@
    "link_fieldname": "consolidated_invoice"
   }
  ],
- "modified": "2026-08-06 15:23:15.623618",
+ "modified": "2026-12-29 04:00:48.338178",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Sales Invoice",

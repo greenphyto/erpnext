@@ -14,6 +14,18 @@ function get_lazada_info(frm) {
     return erpnext.accounts.__lazada_info;
 }
 
+function add_back_consignment_button(frm) {
+    frm.remove_custom_button(__("Back to Consignment"));
+
+    const consignment_request = frm.doc.consignment_request
+        || ((frm.doc.items || []).find(row => row.consignment_request) || {}).consignment_request;
+    if (!consignment_request) return;
+
+    frm.add_custom_button(__("Back to Consignment"), () => {
+        frappe.set_route("Form", "Consignment Request", consignment_request);
+    }).removeClass("btn-default").addClass("btn-warning");
+}
+
 frappe.ui.form.on("Sales Invoice", {
     is_return: function(frm) {
         frm.set_value("naming_series", "CN.###./.YYYY");
@@ -64,6 +76,19 @@ frappe.ui.form.on("Sales Invoice", {
 
     onload: function(frm) {
         frm.redemption_conversion_factor = null;
+    },
+
+    refresh: function(frm) {
+        frm.set_query("customer", () => {
+            const query = erpnext.queries.customer();
+            if (frm.doc.debit_note_transaction) {
+                query.filters = { debit_note_enable: 1 };
+            }
+            return query;
+        });
+        frm.set_df_property("return_against", "reqd", frm.doc.is_debit_note ? 1 : 0);
+        frm.set_df_property("update_stock", "hidden", frm.doc.is_debit_note ? 1 : 0);
+        add_back_consignment_button(frm);
     }
 });
 
