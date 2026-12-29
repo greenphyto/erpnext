@@ -1450,3 +1450,25 @@ def asset_trigger(doc, method=""):
 		create_log(doc.doctype, doc.name, "Cancel" if method == "on_cancel" else "Delete")
 	else:
 		create_log(doc.doctype, doc.name)
+
+
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def filter_account_for_asset_code(doctype, txt, searchfield, start, page_len, filters):
+	"""Accounts of the Asset Code Map in Accounts Settings, as in v14"""
+	return frappe.db.sql(
+		"""select account, series, company from `tabAsset Code Map`
+		where account like %(txt)s and parent = 'Accounts Settings' and parentfield = 'asset_code_map'
+		order by idx limit %(page_len)s offset %(start)s""",
+		{"txt": "%" + txt + "%", "start": start, "page_len": page_len},
+	)
+
+
+@frappe.whitelist()
+def get_default_asset_code_data(asset_code):
+	return frappe.db.get_value(
+		"Asset Code Map",
+		{"account": asset_code, "parent": "Accounts Settings", "parentfield": "asset_code_map"},
+		["default_asset_category as asset_category", "company", "account", "series"],
+		as_dict=1,
+	)
