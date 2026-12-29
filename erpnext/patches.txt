@@ -439,3 +439,5 @@ erpnext.patches.gp.set_rnd_item_from_name
 erpnext.patches.gp.reset_budget_fields
 erpnext.patches.gp.rename_electricity_to_utilities
 erpnext.patches.gp.disable_prepared_general_ledger
+erpnext.patches.gp.delink_ledger_of_cancelled_vouchers
+erpnext.patches.gp.allow_negative_item_rates
