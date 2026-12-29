@@ -290,9 +290,8 @@ class AssetDepreciationSchedule(Document):
 			self.opening_number_of_booked_depreciations
 		)
 
-		has_pro_rata = _check_is_pro_rata(asset_doc, row)
-		if has_pro_rata:
-			final_number_of_depreciations += 1
+		# Greenphyto always books full periods, as in v14: no part of a period in the first or last row
+		has_pro_rata = False
 
 		has_wdv_or_dd_non_yearly_pro_rata = False
 		if (
@@ -1096,6 +1095,10 @@ def make_new_active_asset_depr_schedules_and_cancel_current_ones(
 			)
 
 		new_asset_depr_schedule_doc = frappe.copy_doc(current_asset_depr_schedule_doc)
+		# schedules migrated from v14 have 0 here, which would make the new schedule too long
+		new_asset_depr_schedule_doc.opening_number_of_booked_depreciations = cint(
+			asset_doc.opening_number_of_booked_depreciations
+		)
 
 		if asset_doc.flags.increase_in_asset_value_due_to_repair and row.depreciation_method in (
 			"Written Down Value",
@@ -1140,6 +1143,10 @@ def get_temp_asset_depr_schedule_doc(
 		)
 
 	temp_asset_depr_schedule_doc = frappe.copy_doc(current_asset_depr_schedule_doc)
+	# schedules migrated from v14 have 0 here, which would make the new schedule too long
+	temp_asset_depr_schedule_doc.opening_number_of_booked_depreciations = cint(
+		asset_doc.opening_number_of_booked_depreciations
+	)
 
 	if new_depr_schedule:
 		temp_asset_depr_schedule_doc.depreciation_schedule = []

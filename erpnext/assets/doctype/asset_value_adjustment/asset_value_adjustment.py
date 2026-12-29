@@ -48,7 +48,7 @@ class AssetValueAdjustment(Document):
 
 	def on_submit(self):
 		self.make_depreciation_entry()
-		self.update_asset(self.new_asset_value)
+		self.update_asset()
 		add_asset_activity(
 			self.asset,
 			_("Asset's value adjusted after submission of Asset Value Adjustment {0}").format(
@@ -169,9 +169,18 @@ class AssetValueAdjustment(Document):
 			revaluation_entry.flags.via_asset_value_adjustment = True
 			revaluation_entry.cancel()
 
-	def update_asset(self, asset_value=None):
+	def update_asset(self):
 		difference_amount = self.difference_amount if self.docstatus == 1 else -1 * self.difference_amount
 		asset = self.update_asset_value_after_depreciation(difference_amount)
+		# also needed on cancel: without a value the rest of the schedule would be dropped
+		asset_value = next(
+			(
+				row.value_after_depreciation
+				for row in asset.finance_books
+				if cstr(row.finance_book) == cstr(self.finance_book)
+			),
+			None,
+		)
 
 		asset.flags.decrease_in_asset_value_due_to_value_adjustment = True
 

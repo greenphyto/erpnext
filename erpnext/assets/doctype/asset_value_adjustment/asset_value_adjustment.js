@@ -44,6 +44,7 @@ frappe.ui.form.on("Asset Value Adjustment", {
 	},
 
 	asset: function (frm) {
+		frm.trigger("set_current_asset_value");
 		frm.trigger("set_acc_dimension");
 	},
 
