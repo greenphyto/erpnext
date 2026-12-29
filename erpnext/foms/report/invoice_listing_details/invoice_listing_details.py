@@ -234,6 +234,38 @@ class Report():
 			ORDER BY s.posting_date DESC
 		""".format(self.cond), self.filters, as_dict=1)
 
+	def get_unbilled_remainder(self):
+		"""Delivery Notes with an invoice on some lines only: list the quantity still not billed.
+
+		The list above skips a Delivery Note once any invoice points to it or to its Sales Order line."""
+		listed = {d.delivery_note for d in self.raw_data_single}
+		candidates = frappe.db.sql("""
+			SELECT dn.name
+			FROM `tabDelivery Note` dn
+			WHERE dn.docstatus = 1 AND dn.is_return = 0 AND dn.per_billed < 99.99
+				AND dn.is_replacement = 0 AND dn.is_donation = 0 AND dn.is_marketing = 0
+				AND dn.is_production = 0 AND dn.is_pledge = 0
+				{}
+			ORDER BY dn.posting_date DESC, dn.name DESC
+		""".format(self.cond_dn), self.filters, pluck="name")
+
+		rows, groups = [], {}
+		for name in candidates:
+			if name in listed:
+				continue
+
+			orders = tuple(sorted(set(frappe.get_all(
+				"Delivery Note Item", {"parent": name, "against_sales_order": ["is", "set"]}, pluck="against_sales_order"
+			))))
+			key = orders or name
+			if key not in groups:
+				groups[key] = get_unbilled_qty(name, orders)
+
+			for line, qty in groups[key].get(name, []):
+				rows.append(get_remainder_row(name, line, qty))
+
+		return rows
+
 	def process_data(self):
 		self.data = []
 
@@ -267,6 +299,7 @@ class Report():
 			"gst_amount":0,
 			"total_amount":0
 		}
+		self.raw_data_single += self.get_unbilled_remainder()
 		if self.raw_data_single:
 			self.data.append({})
 			for d in self.raw_data_single:
@@ -296,3 +329,89 @@ class Report():
 		self.process_data()
 
 		return self.columns, self.data
+
+def get_unbilled_qty(delivery_note, orders):
+	"""Unbilled stock quantity per Delivery Note line, compared over the whole Sales Order.
+
+	One invoice line can bill several Delivery Note lines, or point to a return Delivery Note or to
+	none, so billed quantity cannot be read from the link of a single line."""
+	notes = {delivery_note}
+	if orders:
+		notes.update(frappe.get_all(
+			"Delivery Note Item", {"against_sales_order": ["in", orders], "docstatus": 1}, pluck="parent"
+		))
+	values = {"notes": tuple(notes), "orders": orders or ("",)}
+
+	lines = frappe.db.sql("""
+		SELECT dni.name, dni.parent, dni.item_code, dni.stock_qty, dni.returned_qty, dn.per_billed
+		FROM `tabDelivery Note Item` dni
+			INNER JOIN `tabDelivery Note` dn ON dn.name = dni.parent
+		WHERE dn.name IN %(notes)s AND dn.docstatus = 1 AND dn.is_return = 0
+			AND dn.is_replacement = 0 AND dn.is_donation = 0 AND dn.is_marketing = 0
+			AND dn.is_production = 0 AND dn.is_pledge = 0
+		ORDER BY dn.per_billed > 0, dn.posting_date DESC, dn.name DESC, dni.idx DESC
+	""", values, as_dict=1)
+
+	invoiced = frappe.db.sql("""
+		SELECT si.item_code, si.delivery_note, si.stock_qty, s.is_return
+		FROM `tabSales Invoice Item` si
+			INNER JOIN `tabSales Invoice` s ON s.name = si.parent
+		WHERE s.docstatus = 1 AND (si.sales_order IN %(orders)s OR si.delivery_note IN %(notes)s)
+	""", values, as_dict=1)
+
+	delivered, returned, billed, net_billed, linked = {}, {}, {}, {}, {}
+	for d in lines:
+		delivered[d.item_code] = delivered.get(d.item_code, 0) + flt(d.stock_qty)
+		returned[d.item_code] = returned.get(d.item_code, 0) + flt(d.returned_qty)  # in stock UOM
+	for d in invoiced:
+		net_billed[d.item_code] = net_billed.get(d.item_code, 0) + flt(d.stock_qty)
+		if not d.is_return:
+			billed[d.item_code] = billed.get(d.item_code, 0) + flt(d.stock_qty)
+			key = (d.delivery_note, d.item_code)
+			linked[key] = linked.get(key, 0) + flt(d.stock_qty)
+
+	short = {}
+	for item, qty in delivered.items():
+		# a return counts whether or not it was credited
+		short[item] = min(qty - billed.get(item, 0), qty - returned.get(item, 0) - net_billed.get(item, 0))
+
+	result = {}
+	for d in lines:
+		key = (d.parent, d.item_code)
+		used = min(flt(d.stock_qty), linked.get(key, 0))
+		linked[key] = linked.get(key, 0) - used
+		qty = min(flt(d.stock_qty) - used, short[d.item_code])
+		if flt(qty, 3) > 0:
+			short[d.item_code] -= qty
+			result.setdefault(d.parent, []).append((d.name, qty))
+
+	return result
+
+
+def get_remainder_row(delivery_note, line, stock_qty):
+	row = frappe.db.sql("""
+		SELECT
+			dn.customer, dni.item_code, dni.uom, dni.rate, dni.conversion_factor, dn.total,
+			so.po_no, t.name AS tx_row, t.charge_type, t.rate AS gst, t.tax_amount AS gst_amount,
+			p.total_weight AS weight, a.outlet_name, dn.name AS delivery_note,
+			dn.posting_date AS delivery_date
+		FROM `tabDelivery Note` dn
+			INNER JOIN `tabDelivery Note Item` dni ON dni.parent = dn.name
+			LEFT JOIN `tabSales Order` so ON so.name = dni.against_sales_order
+			LEFT JOIN `tabSales Taxes and Charges` t ON t.parent = dni.against_sales_order
+			LEFT JOIN `tabPackaging` p ON p.name = dni.uom
+			LEFT JOIN `tabAddress` a ON a.name = dn.shipping_address_name
+		WHERE dn.name = %s AND dni.name = %s
+		LIMIT 1
+	""", (delivery_note, line), as_dict=1)[0]
+
+	row.status = "Partly Billed"
+	row.qty = flt(stock_qty / (flt(row.conversion_factor) or 1), 3)
+	row.amount = flt(row.qty * flt(row.rate), 2)
+	row.total_weight = stock_qty
+	row.cos = frappe.db.get_value(
+		"Stock Ledger Entry",
+		{"voucher_type": "Delivery Note", "voucher_detail_no": line, "is_cancelled": 0, "actual_qty": ["<", 0]},
+		"valuation_rate",
+	)
+	return row
