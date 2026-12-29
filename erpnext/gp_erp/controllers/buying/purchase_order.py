@@ -15,7 +15,18 @@ class PurchaseOrderGP(PurchaseOrder):
         self.update_material_request()
 
     def validate_item_non_stock(self):
-        pass
+        if not cint(self.get("non_stock_item")):
+            return
+
+        for d in self.get("items"):
+            if not d.item_name_view:
+                frappe.throw(_("Missing item name in row <b>{}</b>").format(d.idx))
+
+            d.item_name = d.item_name_view
+
+            # replace the description only while it is still the one from Item
+            if not d.description or d.description == frappe.db.get_value("Item", d.item_code, "description"):
+                d.description = d.item_name
 
     def update_material_request(self):
         mr_list = []
