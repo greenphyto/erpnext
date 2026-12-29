@@ -8,6 +8,7 @@ frappe.ui.form.on("Bank Clearance", {
 		frm.set_query("account", function () {
 			return {
 				filters: {
+					company: frm.doc.company,
 					account_type: ["in", ["Bank", "Cash"]],
 					is_group: 0,
 				},
@@ -17,6 +18,7 @@ frappe.ui.form.on("Bank Clearance", {
 		frm.set_query("bank_account", function () {
 			return {
 				filters: {
+					company: frm.doc.company,
 					is_company_account: 1,
 				},
 			};
@@ -28,6 +30,7 @@ frappe.ui.form.on("Bank Clearance", {
 			? locals[":Company"][frappe.defaults.get_user_default("Company")]["default_bank_account"]
 			: "";
 		frm.set_value("account", default_bank_account);
+		frm.set_value("company", frappe.defaults.get_user_default("Company"));
 
 		frm.set_value("from_date", frappe.datetime.month_start());
 		frm.set_value("to_date", frappe.datetime.month_end());

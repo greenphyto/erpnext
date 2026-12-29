@@ -6,7 +6,7 @@ import frappe
 from frappe import _, msgprint
 from frappe.model.document import Document
 from frappe.query_builder.custom import ConstantColumn
-from frappe.utils import flt, fmt_money, get_link_to_form, getdate
+from frappe.utils import cstr, flt, fmt_money, get_link_to_form, getdate
 from pypika import Order
 
 import erpnext
@@ -29,12 +29,14 @@ class BankClearance(Document):
 
 		account: DF.Link
 		account_currency: DF.Link | None
+		company: DF.Link | None
 		bank_account: DF.Link | None
 		from_date: DF.Date
 		include_pos_transactions: DF.Check
 		include_reconciled_entries: DF.Check
 		payment_entries: DF.Table[BankClearanceDetail]
 		to_date: DF.Date
+		total_amount: DF.Currency
 	# end: auto-generated types
 
 	@frappe.whitelist()
@@ -67,10 +69,14 @@ class BankClearance(Document):
 		)
 
 		self.set("payment_entries", [])
+		self.total_amount = 0.0
 		default_currency = erpnext.get_default_currency()
 
 		for d in entries:
 			row = self.append("payment_entries", {})
+
+			# show at most two accounts, a Journal Entry can list many
+			d.against_account = ", ".join(cstr(d.get("against_account")).split(", ")[:2])
 
 			amount = flt(d.get("debit", 0)) - flt(d.get("credit", 0))
 
@@ -79,6 +85,7 @@ class BankClearance(Document):
 
 			formatted_amount = fmt_money(abs(amount), 2, d.account_currency)
 			d.amount = formatted_amount + " " + (_("Dr") if amount > 0 else _("Cr"))
+			self.total_amount += flt(amount)
 			d.posting_date = getdate(d.posting_date)
 
 			d.pop("credit")
