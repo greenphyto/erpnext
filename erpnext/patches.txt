@@ -441,3 +441,4 @@ erpnext.patches.gp.rename_electricity_to_utilities
 erpnext.patches.gp.disable_prepared_general_ledger
 erpnext.patches.gp.delink_ledger_of_cancelled_vouchers
 erpnext.patches.gp.allow_negative_item_rates
+erpnext.patches.gp.hide_sales_invoice_tax_exempt
