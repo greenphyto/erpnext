@@ -3,6 +3,7 @@
 
 
 import json
+import re
 
 import frappe
 from frappe import _
@@ -16,6 +17,17 @@ GLOBAL_ITEM = "items"
 
 def flt2(value):
 	return flt(value,2)
+
+def is_outside_total(template, doctype):
+	"""GST F5: out-of-scope is in no total of taxable value, exempt only in the total supplies (sales).
+
+	A template has no field for its kind, so it is recognised by its name."""
+	pattern = r"\boos\b|out.of.scope"
+	if doctype == "Purchase Invoice":
+		pattern += "|exempt"
+
+	return bool(re.search(pattern, template or "", re.IGNORECASE))
+
 class VATAuditReport(object):
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or {})
@@ -435,9 +447,13 @@ class VATAuditReport(object):
 			}
 			
 			self.data.append(total)
+			gtotal_tax +=  0.0 if  row["tax_amount"] =="" else flt(total["tax_amount"])
+			# the section still shows its own total, only the combined one leaves it out
+			if is_outside_total(taxType, doctype):
+				continue
+
 			gross_amount= 0.0 if  row["gross_amount"] =="" else flt(total["gross_amount"])
 			gtotal_gross += gross_amount
-			gtotal_tax +=  0.0 if  row["tax_amount"] =="" else flt(total["tax_amount"])
 			gtotal_net +=  0.0 if  row["net_amount"] =="" else flt(total["net_amount"])
 			
 		gtotal = {
