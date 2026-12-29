@@ -11,7 +11,7 @@ from frappe.utils import get_traceback, cstr, get_files_path
 from erpnext.ai_agent.doctype.ai_agent_settings.ai_invoice_converter import AIAgentClient
 from six import string_types
 from erpnext.accounts.party import get_due_date_from_template
-from erpnext.gp_erp.doctype.ai_agent_memory.ai_agent_memory import get_memory
+from erpnext.gp_erp.doctype.ai_agent_memory.ai_agent_memory import get_memory, limit_words
 
 MAX_DISPLAY_LENGTH = 251
 SHORT_HEAD = 200
@@ -337,8 +337,10 @@ class EmailInvoice(Document):
 				except Exception as e:
 					# Log but don't block — fallback to original extraction
 					frappe.log_error(
-						f"Memory refinement failed for {self.name}: {e}",
-						"AI Agent Memory"
+						title="AI Agent Memory refinement failed",
+						message=limit_words(f"{self.name}: {e}\n{frappe.get_traceback()}"),
+						reference_doctype=self.doctype,
+						reference_name=self.name,
 					)
 
 			# Attempt to create Non-stock PI from this extracted data

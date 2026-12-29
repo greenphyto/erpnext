@@ -5,10 +5,20 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import now_datetime, getdate, flt
 import json
+import re
+
+MAX_WORDS = 1000
 
 
 class AIAgentMemory(Document):
     pass
+
+
+def limit_words(text, limit=MAX_WORDS):
+    """Cut text after `limit` words and keep its line breaks."""
+    text = str(text or "")
+    words = list(re.finditer(r"\S+", text))
+    return text[: words[limit - 1].end()] if len(words) > limit else text
 
 
 def get_memory(ref_doctype, ref_name, company):
@@ -52,7 +62,7 @@ def create_memory(ref_doctype, ref_name, company, content):
     doc.reff_doctype = ref_doctype
     doc.reff_name = ref_name
     doc.company = company
-    doc.memory = content
+    doc.memory = limit_words(content)
     doc.updated_at = now_datetime()
     doc.insert(ignore_permissions=True)
     return doc
@@ -77,7 +87,7 @@ def update_memory(ref_doctype, ref_name, company, content):
     )
     if name:
         doc = frappe.get_doc("AI Agent Memory", name)
-        doc.memory = content
+        doc.memory = limit_words(content)
         doc.updated_at = now_datetime()
         doc.save(ignore_permissions=True)
     else:
@@ -97,8 +107,10 @@ def update_memory_on_submit(doc, method=""):
         update_memory_from_pi(doc.name)
     except Exception as e:
         frappe.log_error(
-            f"AI Agent Memory update failed for {doc.name}: {e}",
-            "AI Agent Memory"
+            title="AI Agent Memory update failed",
+            message=limit_words(f"{doc.name}: {e}\n{frappe.get_traceback()}"),
+            reference_doctype=doc.doctype,
+            reference_name=doc.name,
         )
 
 
