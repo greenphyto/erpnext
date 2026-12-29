@@ -165,24 +165,21 @@ frappe.ui.form.on("Sales Order", {
 		frm.events.pending_po(frm);
 	},
 
-	pending_po(frm, refresh = false) {
+	pending_po(frm) {
 		if (frm.doc.is_pledge) return;
 
-		if (frm.doc.pending_po) {
-			if (frm.is_dirty() && !(frm.doc.po_no && refresh)) {
+		const pending = cint(frm.doc.pending_po);
+		if (frm.is_dirty()) {
+			if (pending) {
 				frm.set_value("po_no", "Pending PO");
 				frm.set_value("po_date", "");
-			}
-			frm.set_df_property("po_no", "hidden", 1);
-			frm.set_df_property("po_date", "hidden", 1);
-		} else {
-			if (frm.is_dirty() && !(frm.doc.po_no && refresh)) {
+			} else if (frm.doc.po_no === "Pending PO") {
+				// only remove the placeholder, keep a PO number typed by the user
 				frm.set_value("po_no", "");
-				frm.set_value("po_date", "");
 			}
-			frm.set_df_property("po_no", "hidden", 0);
-			frm.set_df_property("po_date", "hidden", 0);
 		}
+		frm.set_df_property("po_no", "hidden", pending);
+		frm.set_df_property("po_date", "hidden", pending);
 	},
 
 	get_items_from_internal_purchase_order(frm) {
