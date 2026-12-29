@@ -1440,3 +1440,13 @@ def add_reference_in_jv_on_split(entry_name, new_asset_name, old_asset_name, dep
 	journal_entry.make_gl_entries(1)
 	journal_entry.docstatus = 1
 	journal_entry.make_gl_entries()
+
+
+def asset_trigger(doc, method=""):
+	"""doc_events hook: keep a Sync Log of every Asset change, as in v14"""
+	from frappe.core.doctype.sync_log.sync_log import create_log
+
+	if method in ("on_cancel", "on_trash"):
+		create_log(doc.doctype, doc.name, "Cancel" if method == "on_cancel" else "Delete")
+	else:
+		create_log(doc.doctype, doc.name)

@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, getdate
+from frappe.utils import cint, cstr, flt, get_datetime, getdate
 from frappe.model.naming import parse_naming_series
 
 from erpnext.assets.doctype.asset.asset import Asset
@@ -21,10 +21,16 @@ class AssetGP(Asset):
         reference_doctype = "Purchase Receipt" if self.purchase_receipt else "Purchase Invoice"
         reference_docname = self.purchase_receipt or self.purchase_invoice
         transaction_date = getdate(self.purchase_date)
+        if reference_docname:
+            posting_date, posting_time = frappe.db.get_value(
+                reference_doctype, reference_docname, ["posting_date", "posting_time"]
+            )
+            transaction_date = get_datetime(f"{posting_date} {posting_time}")
         assets = [
             {
                 "asset": self.name,
-                "source_location": self.location,
+                "asset_name": self.asset_name,
+                "target_location": self.location,
                 "company": self.company,
                 "to_employee": self.custodian,
             }
