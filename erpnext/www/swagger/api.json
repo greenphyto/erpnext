@@ -430,7 +430,7 @@
       "post": {
         "tags": ["POST"],
         "summary": "Submit Finish Goods and completing Work Order",
-        "description": "This endpoint updates the finished goods quantity from FOMS to ERPNext.<br>Please make sure all operation it has been completed before finish work order",
+        "description": "This endpoint updates the finished goods quantity from FOMS to ERPNext.<br>Please make sure all operation it has been completed before finish work order<br><br><b>ERPStockEntry</b> is always returned. It is empty while the request is queued or in progress, or when it is rejected. Send now = 1 to process immediately and get the Stock Entry name.<br><br><b>warning</b> and <b>missing_items</b> are only returned when a Labels item was not transferred due to insufficient stock. Finish goods is still processed.",
         "operationId": "submit finish goods",
         "requestBody": {
           "description": "Submit Finish Goods",
@@ -447,7 +447,8 @@
                   "erpWorkOrderID": "FOMS-001-005",
                   "qty": 1,
                   "packets": 20,
-                  "expiryDate": "2025-01-01"
+                  "expiryDate": "2025-01-01",
+                  "now": 1
                 }
               }
             }
@@ -460,9 +461,71 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "example": {
-                    "message": {
-                      "ERPStockEntry": "stockEntryName"
+                  "type": "object"
+                },
+                "examples": {
+                  "processed": {
+                    "summary": "Processed immediately",
+                    "value": {
+                      "message": {
+                        "ERPStockEntry": "stockEntryName"
+                      }
+                    }
+                  },
+                  "processedWithWarning": {
+                    "summary": "Processed, label not included",
+                    "value": {
+                      "message": {
+                        "ERPStockEntry": "stockEntryName",
+                        "warning": "Item RM-LB-006 (Ctn Label Coloured Kiki - 120g - Generic) was not included due to insufficient stock.",
+                        "missing_items": [
+                          {
+                            "item_code": "RM-LB-006",
+                            "item_name": "Ctn Label Coloured Kiki - 120g - Generic",
+                            "required_qty": 43
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "queued": {
+                    "summary": "Queued",
+                    "value": {
+                      "message": {
+                        "result": true,
+                        "message": "Queued",
+                        "ERPStockEntry": ""
+                      }
+                    }
+                  },
+                  "inProgress": {
+                    "summary": "Duplicate call while processing",
+                    "value": {
+                      "message": {
+                        "result": true,
+                        "message": "In Progress",
+                        "ERPStockEntry": ""
+                      }
+                    }
+                  },
+                  "completed": {
+                    "summary": "Work Order already completed (processed immediately)",
+                    "value": {
+                      "message": {
+                        "result": true,
+                        "message": "Already complete",
+                        "ERPStockEntry": "stockEntryName"
+                      }
+                    }
+                  },
+                  "rejected": {
+                    "summary": "Harvesting not complete (processed immediately)",
+                    "value": {
+                      "message": {
+                        "result": false,
+                        "error": "Operation 3 should be complete first.",
+                        "ERPStockEntry": ""
+                      }
                     }
                   }
                 }

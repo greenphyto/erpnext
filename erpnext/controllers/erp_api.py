@@ -769,6 +769,57 @@ def run_pending_harvesting_transfer():
 		err_msg = "\n".join([f"{e['data_name']}:\n{e['error']}\n{e['traceback']}" for e in errors])
 		frappe.throw(_(f"Errors occurred during scheduled harvesting transfer:\n{err_msg}"))	
 		
+def get_missing_label_items(work_order):
+	"""Label packaging items required by the Work Order that never reached WIP.
+
+	The Harvesting material transfer skips a packaging item when no batch has
+	enough stock, so the finish goods entry cannot consume it.
+	"""
+	# nothing to compare against until the Harvesting transfer is submitted
+	if not frappe.db.exists("Stock Entry", {
+		"work_order": work_order,
+		"operation": OPERATION_MAP_NAME.get(3),
+		"docstatus": 1,
+	}):
+		return []
+
+	return frappe.db.sql("""
+		select
+			woi.item_code, woi.item_name, sum(woi.required_qty) as required_qty
+		from `tabWork Order Item` woi
+		inner join `tabItem` item on item.name = woi.item_code
+		where woi.parent = %s
+			and woi.is_packaging = 1
+			and item.material_group = 'Labels'
+		group by woi.item_code, woi.item_name
+		having max(woi.transferred_qty) <= 0
+		order by min(woi.idx)
+	""", work_order, as_dict=1)
+
+
+def build_finish_goods_response(result, work_order):
+	"""Keep ERPStockEntry in every response and warn about missing labels."""
+	if "ERPStockEntry" not in result:
+		stock_entry = None
+		# while queued the entry does not exist yet; only a completed Work Order has one
+		if frappe.db.get_value("Work Order", work_order, "status") == "Completed":
+			stock_entry = frappe.db.get_value("Stock Entry", {
+				"work_order": work_order,
+				"purpose": "Manufacture",
+				"docstatus": 1,
+			}, order_by="creation desc")
+		result["ERPStockEntry"] = stock_entry or ""
+
+	missing = get_missing_label_items(work_order)
+	if missing:
+		result["warning"] = " ".join(
+			"Item {0} ({1}) was not included due to insufficient stock.".format(d.item_code, d.item_name)
+			for d in missing
+		)
+		result["missing_items"] = missing
+	return result
+
+
 @frappe.whitelist()
 def submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate="", draft=False, now=False):
 	data_name = f"Finish Work Order {erpWorkOrderID}"
@@ -789,10 +840,10 @@ def submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate=
 
 	# a worker is already processing this request: ignore the duplicate call
 	if not cint(now) and is_in_progress("Work Order", data_name):
-		return {
+		return build_finish_goods_response({
 			"result": True,
 			"message": "In Progress",
-		}
+		}, erpWorkOrderID)
 
 	# register the tracing log synchronously so we have its name to enqueue /
 	# retry against
@@ -805,9 +856,9 @@ def submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate=
 	)
 	frappe.db.commit()
 
-	if cint(now):
+	if should_run_now(now):
 		try:
-			return _submit_work_order_finish_goods(
+			result = _submit_work_order_finish_goods(
 				erpWorkOrderID = erpWorkOrderID, 
 				packets = packets, 
 				qty = qty, 
@@ -819,6 +870,7 @@ def submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate=
 			frappe.db.rollback()
 			mark_failed(log.name, error_message=str(e), commit=True)
 			raise
+		return build_finish_goods_response(result, erpWorkOrderID)
 
 	# Process asynchronously; on failure the log stays Unknown and the
 	# scheduler (run_pending_harvesting) retries it later.
@@ -834,10 +886,10 @@ def submit_work_order_finish_goods(erpWorkOrderID, packets=0, qty=0, expiryDate=
 			"log_name": log.name,
 		},
 	)
-	return {
+	return build_finish_goods_response({
 		"result": True,
 		"message": "Queued",
-	}
+	}, erpWorkOrderID)
 
 def get_saleable_qty(se_doc):
 	"""Net saleable qty = sum of finished-good rows going into a stock

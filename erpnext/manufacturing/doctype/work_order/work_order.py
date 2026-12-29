@@ -1409,7 +1409,7 @@ class WorkOrder(Document):
 						self.append_part_number_group(part_number_group, total_pcs, packet_size)
 						continue
 					item = frappe.get_doc("Item", pack_item)
-					rate = get_valuation_rate(item.item_code, self.source_warehouse, "", "")
+					rate = flt(get_valuation_rate(item.item_code, self.source_warehouse, "", "", raise_error_if_no_rate=False))
 					self.append(
 						"required_items",
 						{
@@ -1427,8 +1427,8 @@ class WorkOrder(Document):
 					)
 				return
 
-		# get from default
-		if not self.packet_size:
+		# packaging flags are lost when called outside validate (eg. from the form)
+		if not self.packet_size or not (self.flags.package_item or self.flags.part_number_group):
 			self.set_packet_size()
 
 		total_pcs = self.qty / flt(self.conversion_factor or 1)
@@ -1447,7 +1447,7 @@ class WorkOrder(Document):
 		
 		source_warehouse = self.source_warehouse 
 		item = frappe.get_doc("Item", pack_item)
-		rate = get_valuation_rate(item.item_code, source_warehouse, "", "")
+		rate = flt(get_valuation_rate(item.item_code, self.source_warehouse, "", "", raise_error_if_no_rate=False))
 		self.append(
 			"required_items",
 			{
@@ -1474,7 +1474,7 @@ class WorkOrder(Document):
 			if not required_qty:
 				continue
 			item = frappe.get_doc("Item", row.item_code)
-			rate = get_valuation_rate(item.item_code, self.source_warehouse, "", "")
+			rate = flt(get_valuation_rate(item.item_code, self.source_warehouse, "", "", raise_error_if_no_rate=False))
 			description = item.description or ""
 			if packet_size:
 				description = f"{description} ({packet_size})"
