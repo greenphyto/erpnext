@@ -186,6 +186,14 @@ class calculate_taxes_and_totals:
 			for item in self.doc.items:
 				self.doc.round_floats_in(item)
 
+				if item.get("disable_discount_amount"):
+					if not item.rate:
+						item.rate = item.price_list_rate
+					item.price_list_rate = item.rate
+					item.discount_percentage = item.discount_amount = 0
+					item.margin_type = ""
+					item.margin_rate_or_amount = item.rate_with_margin = 0
+
 				if item.discount_percentage == 100:
 					item.rate = 0.0
 				elif item.price_list_rate:

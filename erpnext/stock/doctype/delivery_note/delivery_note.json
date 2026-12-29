@@ -9,29 +9,31 @@
  "engine": "InnoDB",
  "field_order": [
   "section_break_hfxd",
-  "naming_series",
   "title",
+  "naming_series",
   "customer",
-  "customer_name",
-  "tax_id",
   "organization_name",
+  "po_no",
+  "po_date",
   "organization_address",
   "donor_name",
+  "tax_id",
+  "customer_name",
+  "delivery_date",
   "column_break1",
   "posting_date",
   "posting_time",
   "posting_datetime",
   "set_posting_time",
-  "delivery_date",
-  "delivery_completed_at",
-  "delivery_completed_by",
   "column_break_10",
   "company",
   "amended_from",
-  "return_against",
+  "delivery_completed_at",
+  "delivery_completed_by",
   "is_return",
-  "issue_credit_note",
   "is_replacement",
+  "issue_credit_note",
+  "return_against",
   "is_donation",
   "is_giveaway",
   "is_marketing",
@@ -48,6 +50,9 @@
   "column_break_18",
   "project",
   "dimension_col_break",
+  "campaign",
+  "source",
+  "custom_dimensions_section",
   "currency_and_price_list",
   "currency",
   "conversion_rate",
@@ -59,6 +64,7 @@
   "items_section",
   "scan_barcode",
   "last_scanned_warehouse",
+  "pick_list",
   "col_break_warehouse",
   "set_warehouse",
   "set_target_warehouse",
@@ -71,17 +77,26 @@
   "section_break_31",
   "total_qty",
   "total_net_weight",
+  "total_gross_weight",
   "column_break_35",
   "base_total",
   "base_net_total",
   "column_break_33",
   "total",
   "net_total",
+  "shipping_method_section",
+  "shipping_rule",
+  "inter_company_terms",
+  "carton_weight",
+  "total_cartons",
+  "column_break_72",
+  "mode_of_transport",
+  "port_of_discharge",
+  "port_of_loading",
   "taxes_section",
-  "tax_category",
   "taxes_and_charges",
   "column_break_43",
-  "shipping_rule",
+  "tax_category",
   "column_break_39",
   "incoterm",
   "named_place",
@@ -126,19 +141,21 @@
   "contact_email",
   "shipping_address_section",
   "shipping_address_name",
+  "outlet_name",
   "shipping_address",
   "column_break_95",
   "dispatch_address_name",
   "dispatch_address",
   "company_address_section",
   "company_address",
-  "company_address_display",
   "column_break_101",
+  "company_address_display",
   "company_contact_person",
   "terms_tab",
   "tc_name",
   "terms",
   "more_info_tab",
+  "foms_id",
   "section_break_83",
   "per_billed",
   "status",
@@ -157,9 +174,7 @@
   "driver_name",
   "lr_date",
   "customer_po_details",
-  "po_no",
   "column_break_17",
-  "po_date",
   "sales_team_section_break",
   "sales_partner",
   "amount_eligible_for_commission",
@@ -183,25 +198,10 @@
   "inter_company_reference",
   "customer_group",
   "territory",
-  "source",
-  "campaign",
   "column_break5",
   "excise_page",
   "instructions",
   "connections_tab",
-  "custom_dimensions_section",
-  "pick_list",
-  "total_gross_weight",
-  "shipping_method_section",
-  "inter_company_terms",
-  "carton_weight",
-  "total_cartons",
-  "column_break_72",
-  "mode_of_transport",
-  "port_of_discharge",
-  "port_of_loading",
-  "outlet_name",
-  "foms_id",
   "column_break_25",
   "signature_details_section",
   "authorized_signature_section",
@@ -237,6 +237,7 @@
    "set_only_once": 1
   },
   {
+   "depends_on": "eval:!doc.is_donation && !doc.is_giveaway",
    "fieldname": "customer",
    "fieldtype": "Link",
    "in_global_search": 1,
@@ -332,7 +333,8 @@
    "label": "Is Return",
    "no_copy": 1,
    "print_hide": 1,
-   "read_only": 1
+   "read_only": 1,
+   "set_only_once": 1
   },
   {
    "default": "0",
@@ -345,6 +347,7 @@
    "depends_on": "is_return",
    "fieldname": "return_against",
    "fieldtype": "Link",
+   "hidden": 1,
    "label": "Return Against Delivery Note",
    "no_copy": 1,
    "options": "Delivery Note",
@@ -375,6 +378,7 @@
    "fieldtype": "Column Break"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "po_date",
    "fieldtype": "Date",
    "label": "Customer's Purchase Order Date",
@@ -385,6 +389,7 @@
    "width": "100px"
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "customer",
    "fieldname": "contact_info",
    "fieldtype": "Section Break",
@@ -392,19 +397,23 @@
    "options": "fa fa-bullhorn"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "shipping_address_name",
    "fieldtype": "Link",
    "label": "Shipping Address",
+   "mandatory_depends_on": "eval:!doc.is_giveaway && !doc.is_donation",
    "options": "Address",
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "shipping_address",
    "fieldtype": "Small Text",
    "label": "Shipping Address",
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "contact_person",
    "fieldtype": "Link",
    "label": "Contact Person",
@@ -412,6 +421,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "contact_display",
    "fieldtype": "Small Text",
    "in_global_search": 1,
@@ -419,6 +429,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "contact_mobile",
    "fieldtype": "Small Text",
    "hidden": 1,
@@ -427,6 +438,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "contact_email",
    "fieldtype": "Data",
    "hidden": 1,
@@ -442,6 +454,7 @@
    "width": "50%"
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "customer",
    "fieldname": "customer_address",
    "fieldtype": "Link",
@@ -456,18 +469,21 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "address_display",
    "fieldtype": "Small Text",
    "label": "Billing Address",
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "company_address",
    "fieldtype": "Link",
    "label": "Company Address Name",
    "options": "Address"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "company_address_display",
    "fieldtype": "Small Text",
    "label": "Company Address",
@@ -589,6 +605,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "collapsible": 1,
    "collapsible_depends_on": "packed_items",
    "depends_on": "packed_items",
@@ -600,6 +617,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "packed_items",
    "fieldname": "packed_items",
    "fieldtype": "Table",
@@ -610,6 +628,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "product_bundle_help",
    "fieldtype": "HTML",
    "label": "Product Bundle Help",
@@ -683,15 +702,18 @@
   {
    "fieldname": "tax_category",
    "fieldtype": "Link",
+   "hidden": 1,
    "label": "Tax Category",
    "options": "Tax Category",
    "print_hide": 1
   },
   {
    "fieldname": "column_break_39",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "shipping_rule",
    "fieldtype": "Link",
    "label": "Shipping Rule",
@@ -912,6 +934,7 @@
    "width": "150px"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "tc_name",
    "fieldtype": "Link",
    "label": "Terms",
@@ -921,6 +944,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "terms",
    "fieldtype": "Text Editor",
    "label": "Terms and Conditions Details",
@@ -937,6 +961,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "transporter",
    "fieldtype": "Link",
    "label": "Transporter",
@@ -946,6 +971,7 @@
    "width": "150px"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "driver",
    "fieldtype": "Link",
    "label": "Driver",
@@ -953,6 +979,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "lr_no",
    "fieldtype": "Data",
    "label": "Transport Receipt No",
@@ -963,6 +990,7 @@
    "width": "100px"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "vehicle_no",
    "fieldtype": "Data",
    "label": "Vehicle No",
@@ -975,6 +1003,7 @@
    "width": "50%"
   },
   {
+   "allow_on_submit": 1,
    "fetch_from": "transporter.supplier_name",
    "fieldname": "transporter_name",
    "fieldtype": "Data",
@@ -983,6 +1012,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fetch_from": "driver.full_name",
    "fieldname": "driver_name",
    "fieldtype": "Data",
@@ -990,6 +1020,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "default": "Today",
    "fieldname": "lr_date",
    "fieldtype": "Date",
@@ -1018,6 +1049,7 @@
    "options": "Project"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "campaign",
    "fieldtype": "Link",
    "label": "Campaign",
@@ -1027,6 +1059,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "source",
    "fieldtype": "Link",
    "label": "Source",
@@ -1052,6 +1085,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "customer_group",
    "fieldtype": "Link",
    "hidden": 1,
@@ -1060,6 +1094,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "territory",
    "fieldtype": "Link",
    "label": "Territory",
@@ -1095,6 +1130,7 @@
    "report_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "language",
    "fieldtype": "Data",
    "label": "Print Language",
@@ -1159,6 +1195,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "installation_status",
    "fieldtype": "Select",
    "hidden": 1,
@@ -1170,6 +1207,7 @@
    "fieldtype": "Column Break"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "excise_page",
    "fieldtype": "Data",
    "hidden": 1,
@@ -1179,6 +1217,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "instructions",
    "fieldtype": "Text",
    "label": "Instructions",
@@ -1191,6 +1230,7 @@
    "label": "Subscription Section"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "auto_repeat",
    "fieldtype": "Link",
    "label": "Auto Repeat",
@@ -1210,6 +1250,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "sales_partner",
    "fieldtype": "Link",
    "label": "Sales Partner",
@@ -1267,6 +1308,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "default": "0",
    "fetch_from": "customer.is_internal_customer",
    "fieldname": "is_internal_customer",
@@ -1275,12 +1317,14 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "inter_company_reference",
    "fieldtype": "Link",
    "label": "Inter Company Reference",
    "options": "Purchase Receipt"
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "eval:!doc.__islocal",
    "fieldname": "per_returned",
    "fieldtype": "Percent",
@@ -1303,6 +1347,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "description": "Company which internal customer represents.",
    "fetch_from": "customer.represents_company",
    "fieldname": "represents_company",
@@ -1320,6 +1365,7 @@
    "label": "Disable Rounded Total"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "dispatch_address_name",
    "fieldtype": "Link",
    "label": "Dispatch Address Name",
@@ -1327,6 +1373,7 @@
    "print_hide": 1
   },
   {
+   "allow_on_submit": 1,
    "depends_on": "dispatch_address_name",
    "fieldname": "dispatch_address",
    "fieldtype": "Small Text",
@@ -1372,6 +1419,7 @@
    "label": "More Info"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "connections_tab",
    "fieldtype": "Tab Break",
    "label": "Connections",
@@ -1392,7 +1440,8 @@
   },
   {
    "fieldname": "column_break_43",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "fieldname": "shipping_address_section",
@@ -1751,7 +1800,7 @@
  "idx": 146,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-10-26 15:14:17.937006",
+ "modified": "2026-12-29 03:40:20.248801",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Delivery Note",

@@ -1154,6 +1154,11 @@ class AccountsController(TransactionBase):
 			# if user changed the discount percentage then set user's discount percentage ?
 			if pricing_rule_args.get("price_or_product_discount") == "Price":
 				item.set("pricing_rules", pricing_rule_args.get("pricing_rules"))
+
+				# keep the entered rate for items that do not allow a discount
+				if item.get("disable_discount_amount"):
+					return
+
 				if pricing_rule_args.get("apply_rule_on_other_items"):
 					other_items = json.loads(pricing_rule_args.get("apply_rule_on_other_items"))
 					if other_items and item.item_code not in other_items:

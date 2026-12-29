@@ -18,7 +18,12 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 
 			frappe.model.round_floats_in(item, ["rate", "price_list_rate"]);
 
-			if(item.price_list_rate && !item.blanket_order_rate) {
+			if (item.disable_discount_amount) {
+				item.price_list_rate = item.rate;
+				item.discount_percentage = item.discount_amount = 0;
+				item.margin_type = "";
+				item.margin_rate_or_amount = item.rate_with_margin = 0;
+			} else if(item.price_list_rate && !item.blanket_order_rate) {
 				if(item.rate > item.price_list_rate && has_margin_field) {
 					// if rate is greater than price_list_rate, set margin
 					// or set discount
@@ -1261,6 +1266,11 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 
 	apply_discount_on_item(doc, cdt, cdn, field) {
 		var item = frappe.get_doc(cdt, cdn);
+		if (item.disable_discount_amount) {
+			item[field] = item.discount_percentage = item.discount_amount = 0.0;
+			this.frm.refresh_field("items");
+			return;
+		}
 		if(item && !item.price_list_rate) {
 			item[field] = 0.0;
 		} else {
