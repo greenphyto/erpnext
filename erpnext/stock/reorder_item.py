@@ -9,6 +9,7 @@ import frappe
 from frappe import _
 from frappe.core.doctype.role.role import get_info_based_on_role
 from frappe.utils import add_days, cint, flt, getdate, nowdate, validate_email_address
+from frappe.utils.user import get_system_managers
 
 import erpnext
 from erpnext.gp_erp.controllers.setup.company import switch_to_company_admin
@@ -223,13 +224,19 @@ def create_material_request(material_requests):
 	"""Keep one draft Material Request per PIC for items below their reorder level (v14)"""
 	mr_list = []
 	exceptions_list = []
+	failed_pics = set()
 
-	def _log_exception(mr):
-		if frappe.local.message_log:
-			exceptions_list.extend(frappe.local.message_log)
-			frappe.local.message_log = []
-		else:
-			exceptions_list.append(frappe.get_traceback(with_context=True))
+	def _log_exception(mr, pic, items):
+		# v15 keeps messages as dicts, not JSON strings; a crash leaves no message at all
+		messages = [
+			(json.loads(m) if isinstance(m, str) else m).get("message") for m in frappe.local.message_log
+		] or [frappe.utils.escape_html(frappe.get_traceback().strip().splitlines()[-1])]
+		frappe.local.message_log = []
+
+		item_codes = ", ".join(d["item_code"] for d in items)
+		exceptions_list.extend(f"{item_codes}: {message}" for message in messages)
+		if pic:
+			failed_pics.add(pic)
 
 		if mr:
 			mr.log_error("Unable to create material request")
@@ -297,7 +304,7 @@ def create_material_request(material_requests):
 					mr_list.append(mr)
 
 				except Exception:
-					_log_exception(mr)
+					_log_exception(mr, pic, items)
 
 	if mr_list:
 		if getattr(frappe.local, "reorder_email_notify", None) is None:
@@ -309,7 +316,7 @@ def create_material_request(material_requests):
 			send_email_notification(mr_list)
 
 	if exceptions_list:
-		notify_errors(exceptions_list)
+		notify_errors(exceptions_list, failed_pics)
 
 	return mr_list
 
@@ -435,10 +442,11 @@ def get_comapny_wise_users(company):
 	return [user.user for user in users]
 
 
-def notify_errors(exceptions_list):
+def notify_errors(exceptions_list, pics=None):
+	"""Mail the errors to the PIC of each failed request and the System Managers"""
 	subject = _("[Important] [ERPNext] Auto Reorder Errors")
 	content = (
-		_("Dear System Manager,")
+		_("Dear PIC and System Manager,")
 		+ "<br>"
 		+ _(
 			"An error occured for certain Items while creating Material Requests based on Re-order level. Please rectify these issues :"
@@ -447,17 +455,13 @@ def notify_errors(exceptions_list):
 	)
 
 	for exception in exceptions_list:
-		try:
-			exception = json.loads(exception)
-			error_message = """<div class='small text-muted'>{}</div><br>""".format(
-				_(exception.get("message"))
-			)
-			content += error_message
-		except Exception:
-			pass
+		content += f"<div class='small text-muted'>{exception}</div><br>"
 
 	content += _("Regards,") + "<br>" + _("Administrator")
 
-	from frappe.email import sendmail_to_system_managers
-
-	sendmail_to_system_managers(subject, content)
+	recipients = {
+		email
+		for email in set(get_system_managers(only_name=True)) | set(pics or [])
+		if validate_email_address(email)
+	}
+	frappe.sendmail(recipients=sorted(recipients), subject=subject, message=content)
