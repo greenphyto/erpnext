@@ -193,7 +193,14 @@ def set_batch_nos(doc, warehouse_field, throw=False, child_table="items"):
                         _("Row {0}: Batch No must be set for Item {1}").format(d.idx, d.item_code)
                     )
             else:
-                batch_qty = get_batch_qty(batch_no=d.batch_no, warehouse=warehouse)
+                # without for_stock_levels an expired batch always counts as 0
+                batch_qty = get_batch_qty(
+                    batch_no=d.batch_no,
+                    warehouse=warehouse,
+                    for_stock_levels=bool(
+                        doc.doctype == "Delivery Note" and doc.can_deliver_expired_batch()
+                    ),
+                )
                 if isinstance(batch_qty, list):
                     batch_qty = batch_qty[0].qty if batch_qty else 0
                 if doc.docstatus == 1:

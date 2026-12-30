@@ -42,6 +42,23 @@ class TestDeliveryNoteValidateNonStock(unittest.TestCase):
 		self.assertEqual(dn.items[0].warehouse, "Some Warehouse")
 
 
+class TestDeliveryNoteExpiredBatch(unittest.TestCase):
+	def test_only_non_sales_types_may_use_expired_batch(self):
+		for flag, allowed in (
+			("is_marketing", True),
+			("is_donation", True),
+			("is_replacement", True),
+			("is_pledge", True),
+			("is_production", False),
+			("is_giveaway", False),
+			(None, False),
+		):
+			dn = frappe.new_doc("Delivery Note")
+			if flag:
+				dn.set(flag, 1)
+			self.assertEqual(dn.can_deliver_expired_batch(), allowed, flag)
+
+
 class TestDeliveryNoteValidatePledge(unittest.TestCase):
 	def test_donor_customer_sets_is_pledge(self):
 		dn = frappe.new_doc("Delivery Note")

@@ -283,6 +283,12 @@ class StockLedgerEntry(Document):
 			):
 				return
 
+			if (
+				self.voucher_type == "Delivery Note"
+				and frappe.get_doc(self.voucher_type, self.voucher_no).can_deliver_expired_batch()
+			):
+				return
+
 			expiry_date = frappe.db.get_value("Batch", self.batch_no, "expiry_date")
 			if expiry_date:
 				if getdate(self.posting_date) > getdate(expiry_date):

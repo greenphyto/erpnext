@@ -505,7 +505,12 @@ erpnext.SerialBatchPackageSelector = class SerialNoBatchBundleUpdate {
 		return (
 			this.frm.doc.doctype === "Stock Reconciliation" ||
 			(this.frm.doc.doctype === "Stock Entry" &&
-				["Material Receipt", "Material Transfer", "Material Issue"].includes(this.frm.doc.purpose))
+				["Material Receipt", "Material Transfer", "Material Issue"].includes(this.frm.doc.purpose)) ||
+			// GP: these Delivery Notes are not sales and may use expired stock
+			(this.frm.doc.doctype === "Delivery Note" &&
+				["is_marketing", "is_donation", "is_replacement", "is_pledge"].some((flag) =>
+					cint(this.frm.doc[flag])
+				))
 		);
 	}
 

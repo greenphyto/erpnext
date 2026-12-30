@@ -2616,6 +2616,11 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 				}
 			}
 
+			// GP: these Delivery Notes are not sales and may use expired stock
+			if (doc.doctype == "Delivery Note" && (doc.is_marketing || doc.is_donation || doc.is_replacement || doc.is_pledge)) {
+				filters["include_expired_batches"] = 1;
+			}
+
 			if (item.warehouse) filters["warehouse"] = item.warehouse;
 
 			return {

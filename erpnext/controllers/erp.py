@@ -1140,8 +1140,8 @@ def create_sample_after_work_order(doc, method=""):
 	uom = wo.packet_size
 	batch_no = ""
 	for row in doc.items:
-		if row.batch_no and row.is_finished_item:
-			batch_no = row.batch_no
+		if row.is_finished_item:
+			batch_no = row.batch_no or get_created_batch(row) or batch_no
 
 	customer = frappe.get_value("Company", doc.company, "production_customer")
 
@@ -1188,6 +1188,17 @@ def create_sample_after_work_order(doc, method=""):
 		pass
 
 	return dn.name
+
+def get_created_batch(row):
+	"""Batch made while the Stock Entry is submitted: it is saved on the row, but not set on `row` itself."""
+	saved = frappe.db.get_value(
+		"Stock Entry Detail", row.name, ["batch_no", "serial_and_batch_bundle"], as_dict=True
+	)
+	if not saved:
+		return
+	if saved.batch_no or not saved.serial_and_batch_bundle:
+		return saved.batch_no
+	return frappe.db.get_value("Serial and Batch Entry", {"parent": saved.serial_and_batch_bundle}, "batch_no")
 
 def cancel_sample_on_work_order(doc, method=''):
 	if doc.purpose != "Manufacture":

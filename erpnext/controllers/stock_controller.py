@@ -175,7 +175,7 @@ class StockController(AccountsController):
 							)
 						)
 
-			if is_material_issue:
+			if is_material_issue or self.can_deliver_expired_batch():
 				continue
 
 			if flt(d.qty) > 0.0 and d.get("batch_no") and self.get("posting_date") and self.docstatus < 2:
@@ -188,6 +188,12 @@ class StockController(AccountsController):
 						),
 						BatchExpiredError,
 					)
+
+	def can_deliver_expired_batch(self):
+		# GP: these Delivery Notes are not sales and may use expired stock
+		return self.doctype == "Delivery Note" and any(
+			cint(self.get(flag)) for flag in ("is_marketing", "is_donation", "is_replacement", "is_pledge")
+		)
 
 	def clean_serial_nos(self):
 		from erpnext.stock.doctype.serial_no.serial_no import clean_serial_no_string
