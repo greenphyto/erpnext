@@ -361,15 +361,14 @@ def get_draft_reorder_request(company, material_request_type, pic):
 
 
 def send_email_notification(mr_list):
-	"""Mail each request to its PIC with the purchasing roles in copy, newly requested rows only"""
+	"""Mail each request to its PIC with the Purchase Managers in copy, newly requested rows only"""
 	notification = frappe.get_doc("Notification", "Auto-Generated Material Request")
 	if not notification.enabled:
 		return
 
-	role_emails = {
+	manager_emails = {
 		email
-		for role in ("Purchase Manager", "Purchase User")
-		for email in get_info_based_on_role(role, "email", ignore_permissions=True)
+		for email in get_info_based_on_role("Purchase Manager", "email", ignore_permissions=True)
 		if email and validate_email_address(email)
 	}
 
@@ -378,15 +377,15 @@ def send_email_notification(mr_list):
 		if not rows:
 			continue
 
-		# without a PIC the purchasing roles are the receivers
-		recipients = [mr.pic] if mr.pic and validate_email_address(mr.pic) else sorted(role_emails)
+		# without a PIC the Purchase Managers are the receivers
+		recipients = [mr.pic] if mr.pic and validate_email_address(mr.pic) else sorted(manager_emails)
 		if not recipients:
 			continue
 
 		context = {"doc": frappe._dict(name=mr.name, items=rows)}
 		frappe.sendmail(
 			recipients=recipients,
-			cc=sorted(role_emails - set(recipients)),
+			cc=sorted(manager_emails - set(recipients)),
 			subject=frappe.render_template(notification.subject, context),
 			message=frappe.render_template(notification.message, context),
 			reference_doctype=mr.doctype,
