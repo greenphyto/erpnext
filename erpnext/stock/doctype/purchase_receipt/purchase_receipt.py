@@ -108,6 +108,8 @@ class PurchaseReceipt(BuyingController):
 
 	def validate(self):
 		self.validate_posting_time()
+		# must run before make_batches, so no new batch is created for internal receipts
+		referenced_dn = self.sync_batch_no_from_referenced_delivery_note()
 		super(PurchaseReceipt, self).validate()
 
 		if self._action == "submit":
@@ -131,11 +133,148 @@ class PurchaseReceipt(BuyingController):
 		self.reset_default_field_value("set_warehouse", "items", "warehouse")
 		self.reset_default_field_value("rejected_warehouse", "items", "rejected_warehouse")
 		self.reset_default_field_value("set_from_warehouse", "items", "from_warehouse")
-		try:
-			self.link_internal_company()
-		except:
-			pass
+		if not referenced_dn:
+			try:
+				self.link_internal_company()
+			except:
+				pass
 		self.validate_delivery_note_internal_sent()
+
+	def sync_batch_no_from_referenced_delivery_note(self):
+		"""Internal transfer where Supplier Delivery Note holds our Delivery Note number:
+		copy the shipped batches from it, matching rows on purchase_order_item.
+		Returns the Delivery Note name, or None when there is no such reference."""
+		reference = (self.supplier_delivery_note or "").strip()
+		if not (self.is_internal_supplier and reference) or self.is_return:
+			return
+
+		dn = frappe.db.get_value(
+			"Delivery Note",
+			reference,
+			["name", "docstatus", "is_internal_customer", "customer", "represents_company"],
+			as_dict=True,
+		)
+		if not dn or not dn.is_internal_customer:
+			return
+
+		# warnings only for now, the receipt is never blocked
+		def warn(message):
+			frappe.msgprint(message, indicator="orange", alert=False)
+
+		if dn.docstatus == 2:
+			warn(_("Delivery Note {0} is cancelled, batches are not copied").format(dn.name))
+			return
+
+		if dn.customer != self.company and dn.represents_company != self.company:
+			warn(_("Delivery Note {0} is not addressed to {1}, batches are not copied").format(dn.name, self.company))
+			return
+
+		if dn.docstatus == 0:
+			warn(_("Delivery Note {0} is not submitted yet, its batches may still change").format(dn.name))
+
+		dn_items = frappe.get_all(
+			"Delivery Note Item",
+			filters={"parent": dn.name},
+			fields=["item_code", "purchase_order_item", "so_detail", "batch_no", "qty", "uom", "stock_qty"],
+			order_by="idx",
+		)
+		# DN rows split per batch lose purchase_order_item, but their Sales Order Item keeps it
+		so_po_items = dict(
+			frappe.get_all(
+				"Sales Order Item",
+				filters={"name": ["in", [d.so_detail for d in dn_items if d.so_detail]]},
+				fields=["name", "purchase_order_item"],
+				as_list=True,
+			)
+		)
+		for d in dn_items:
+			d.purchase_order_item = d.purchase_order_item or so_po_items.get(d.so_detail)
+
+		groups = {}
+		for item in self.items:
+			if frappe.get_cached_value("Item", item.item_code, "has_batch_no"):
+				groups.setdefault((item.purchase_order_item, item.item_code), []).append(item)
+
+		replaced_rows = {}
+		for (po_item, item_code), rows in groups.items():
+			dn_rows = [
+				d for d in dn_items if po_item and d.purchase_order_item == po_item and d.item_code == item_code
+			]
+			if not dn_rows:
+				warn(
+					_("Row {0}: Item {1} has no matching Purchase Order Item in Delivery Note {2}").format(
+						rows[0].idx, item_code, dn.name
+					)
+				)
+				continue
+
+			if not all(d.batch_no for d in dn_rows):
+				warn(_("Item {0} has no Batch No in Delivery Note {1}, batch left empty").format(item_code, dn.name))
+
+			new_rows = self.allocate_delivery_note_batches(rows, dn_rows, dn.name)
+			if new_rows:
+				replaced_rows[rows[0].idx] = new_rows
+				replaced_rows.update({row.idx: [] for row in rows[1:]})
+
+		if replaced_rows:
+			items = []
+			for item in self.items:
+				items.extend(replaced_rows.get(item.idx, [item]))
+			self.items = items
+			for idx, item in enumerate(self.items, start=1):
+				item.idx = idx
+
+		self.inter_company_reference = dn.name
+		frappe.db.set_value("Delivery Note", dn.name, "inter_company_reference", self.name)
+
+		return dn.name
+
+	def allocate_delivery_note_batches(self, rows, dn_rows, dn_name):
+		"""Set the shipped batch on the receipt rows of one Purchase Order Item.
+		Returns replacement rows when they have to be split per batch, else None."""
+		template = rows[0]
+		conversion_factor = flt(template.conversion_factor) or 1
+
+		shipped = {}
+		for d in dn_rows:
+			qty = flt(d.qty) if d.uom == template.uom else flt(d.stock_qty) / conversion_factor
+			batch_no = d.batch_no or None
+			shipped[batch_no] = shipped.get(batch_no, 0) + qty
+
+		if len(shipped) == 1:
+			for row in rows:
+				row.batch_no = next(iter(shipped))
+			return
+
+		received = {}
+		for row in rows:
+			batch_no = row.batch_no or None
+			received[batch_no] = received.get(batch_no, 0) + flt(row.qty)
+
+		if abs(sum(received.values()) - sum(shipped.values())) >= 0.001:
+			# partial or over receipt: we can't tell which batch differs, keep a valid manual split
+			if all(b in shipped and qty <= shipped[b] + 0.001 for b, qty in received.items()):
+				return
+		elif all(abs(received.get(b, 0) - qty) < 0.001 for b, qty in shipped.items()):
+			return
+		elif not any(flt(row.rejected_qty) for row in rows):
+			new_rows = []
+			for batch_no, qty in shipped.items():
+				row = template if not new_rows else frappe.copy_doc(template)
+				row.batch_no = batch_no
+				row.qty = row.received_qty = qty
+				row.stock_qty = row.received_stock_qty = qty * conversion_factor
+				new_rows.append(row)
+			return new_rows
+
+		frappe.msgprint(
+			_("Item {0}: Delivery Note {1} has several batches, please split the rows manually: {2}").format(
+				template.item_code,
+				dn_name,
+				", ".join("{0} ({1})".format(b or _("no batch"), flt(qty, 3)) for b, qty in shipped.items()),
+			),
+			indicator="orange",
+		)
 
 	def link_internal_company(self):
 		# Only for internal supplier flow
