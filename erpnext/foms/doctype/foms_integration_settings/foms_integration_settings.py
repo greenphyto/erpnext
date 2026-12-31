@@ -495,8 +495,160 @@ class FomsAPI():
 		res =  self.req("POST", "/userportal/RawMaterialUP/CreateOrUpdateRawMaterialReconcilliation", data=data)
 		return res
 
+	def get_item_category(self, farm_id, category_name=""):
+		"""
+		# Return like 
+			[{
+                "rawMaterialTypeName": "Water",
+                "rawMaterialTypeShortForm": "IN",
+                "rawMaterialVariantTypes": [
+                    {
+                        "rawMaterialTypeId": 16,
+                        "variantTypeName": "Water",
+                        "variantTypeShortForm": "WW",
+                        "id": 41
+                    }
+                ],
+                "id": 16
+            }]
+		"""
+		res = self.req("GET", f"/RawMaterial/GetAllRawMaterialType?FarmId={farm_id}")
+		result = []
+		if not res:
+			return result
 
-	
+		for d in res.get("items") or []:
+			if category_name and d.get("rawMaterialTypeName") != category_name:
+				continue
+
+			result.append(d)
+		return result
+
+	def create_item_category(self, farm_id, category_name, category_shortform):
+		"""
+		example data
+			{
+				"rawMaterialTypeName": "Other Packaging",
+				"rawMaterialTypeShortForm": "ZOT",
+				"id": 0,
+				"FarmId": 15
+			}
+		
+		Return data:
+			{
+				"rawMaterialTypeName": "Other Packaging",
+				"rawMaterialTypeShortForm": "ZOT",
+				"rawMaterialVariantTypes": [],
+				"id": 23
+			}
+		"""
+
+		data = self.convert_data({
+			"rawMaterialTypeName": category_name,
+			"rawMaterialTypeShortForm": category_shortform,
+			"id": 0,
+			"FarmId": farm_id
+		})
+		res = self.req("POST", "/RawMaterial/CreateOrUpdateRawMaterialType", data=data)
+
+		return res
+
+	def create_product_variant(self, ids, foms_category_id, variant_name, shortform):
+		"""
+		example data
+			{
+				"rawMaterialTypeId": 23,
+				"variantTypeName": "Basic",
+				"variantTypeShortForm": "BSI",
+				"id": 83
+			}	
+
+		Return data:
+			{
+				"rawMaterialTypeId": 23,
+				"variantTypeName": "Basic",
+				"variantTypeShortForm": "BS",
+				"id": 83
+			}
+		"""
+		data = self.convert_data({
+			"rawMaterialTypeId": foms_category_id,
+			"variantTypeName": variant_name,
+			"variantTypeShortForm": shortform,
+			"id": ids
+		})
+		res = self.req("POST", "/RawMaterial/CreateOrUpdateRawMaterialVariantType", data=data )
+		return res
+
+	def create_raw_material_on_foms(self, data):
+		"""
+		 example data 
+			{
+				"isDraft": false,
+				"isSeed": false,
+				"isNutrient": false,
+				"rawMaterialMapping": {},
+				"maximumLevel": 99999,
+				"minimumOrderQuantity": 10,
+				"batches": [
+					{
+						"dateOfCreation": "2026-05-08",
+						"expiryDate": "2027-05-08",
+						"quantityUOM": "unit",
+						"qtyAdd": "1000",
+						"totalCost": "10",
+						"warehouseId": 2,
+						"rackNumbers": []
+					}
+				],
+				"rawMaterialRefNo": "RM-HV-EML",
+				"rawMaterialName": "(R&D) Basil Genovese (Emily)-2",
+				"rawMaterialDescription": "(R&D) Basil Genovese (Emily)-2",
+				"rawMaterialTypeId": 25,
+				"rawMaterialVariantTypeId": 88,
+				"unitOfMeasurement": "unit",
+				"safetyLevel": 100,
+				"requestLeadTime": 3,
+				"FarmId": 15
+			}
+		
+		Return like:
+			{
+				"farmId": 15,
+				"rawMaterialType": {
+					"rawMaterialTypeName": "Herbs",
+					"rawMaterialTypeShortForm": "HV",
+					"rawMaterialVariantTypes": null,
+					"id": 25
+				},
+				"rawMaterialVariantType": {
+					"rawMaterialTypeId": 25,
+					"variantTypeName": "(R&D) Basil Genovese (Emily)-2",
+					"variantTypeShortForm": "EML",
+					"id": 88
+				},
+				"rawMaterialRefNo": "RM-HV-EML",
+				"rawMaterialName": "(R&D) Basil Genovese (Emily)-2",
+				"rawMaterialDescription": "(R&D) Basil Genovese (Emily)-2",
+				"unitOfMeasurement": "unit",
+				"safetyLevel": 100,
+				"maximumLevel": 99999,
+				"requestLeadTime": 3,
+				"currentQty": 0,
+				"isDraft": false,
+				"isInfinityQty": false,
+				"isSeed": false,
+				"minimumOrderQuantity": 10,
+				"isNutrient": false,
+				"rawMaterialMapping": null,
+				"batches": [],
+				"id": 82
+			}
+		"""
+		data = self.convert_data(data)
+		res = self.req("POST", "/RawMaterial/CreateOrUpdateRawMaterial", data=data )
+		return res
+
 """
 TODO:
 update batch qty to userportal/RawMaterialUP/CreateOrUpdateRawMaterialBatch
