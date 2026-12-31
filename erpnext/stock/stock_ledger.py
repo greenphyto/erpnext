@@ -1057,7 +1057,6 @@ class update_entries_after(object):
 					posting_date=sle.posting_date,
 					posting_time=sle.posting_time,
 					creation=sle.creation,
-					use_first_inflow=sle.voucher_type != "Stock Reconciliation",
 				)
 			if outgoing_rate is None:
 				# This can *only* happen if qty available for the batch is zero.
@@ -1298,15 +1297,14 @@ def get_sle_by_voucher_detail_no(voucher_detail_no, excluded_sle=None):
 
 
 def get_batch_incoming_rate(
-	item_code, warehouse, batch_no, posting_date, posting_time, creation=None, use_first_inflow=True
+	item_code, warehouse, batch_no, posting_date, posting_time, creation=None
 ):
-	if use_first_inflow:
-		first_inflow_rate = get_batch_first_inflow_rate(
-			item_code, warehouse, batch_no, posting_date, posting_time, creation
-		)
-		if first_inflow_rate:
-			return first_inflow_rate
+	"""Average incoming rate of the batch as on the given date and time.
 
+	1. Stock on hand: balance value / balance qty (prorated average of what came in).
+	2. No usable balance: average rate of the earlier inflows.
+	3. Nothing came in yet at that time: rate of the first inflow of the batch.
+	"""
 	sle = frappe.qb.DocType("Stock Ledger Entry")
 	timestamp_condition = get_batch_timestamp_condition(sle, posting_date, posting_time, creation)
 
@@ -1322,8 +1320,17 @@ def get_batch_incoming_rate(
 		.where(timestamp_condition)
 	).run(as_dict=True)
 
-	if batch_details and batch_details[0].batch_qty:
-		return batch_details[0].batch_value / batch_details[0].batch_qty
+	batch_qty = flt(batch_details[0].batch_qty, 6) if batch_details else 0
+	if batch_qty > 0 and flt(batch_details[0].batch_value) >= 0:
+		return flt(batch_details[0].batch_value) / batch_qty
+
+	average_rate = get_batch_average_inflow_rate(
+		item_code, warehouse, batch_no, posting_date, posting_time, creation
+	)
+	if average_rate:
+		return average_rate
+
+	return get_batch_first_inflow_rate(item_code, warehouse, batch_no)
 
 
 def get_batch_work_order_rate(
@@ -1366,13 +1373,9 @@ def get_batch_timestamp_condition(sle, posting_date, posting_time, creation=None
 	return timestamp_condition
 
 
-def get_batch_first_inflow_rate(
-	item_code, warehouse, batch_no, posting_date, posting_time, creation=None
-):
+def get_batch_inflows(item_code, warehouse, batch_no, timestamp_condition=None):
 	sle = frappe.qb.DocType("Stock Ledger Entry")
-	timestamp_condition = get_batch_timestamp_condition(sle, posting_date, posting_time, creation)
-
-	inflows = (
+	query = (
 		frappe.qb.from_(sle)
 		.select(
 			sle.voucher_type,
@@ -1389,30 +1392,60 @@ def get_batch_first_inflow_rate(
 			& (sle.is_cancelled == 0)
 			& (sle.actual_qty > 0)
 		)
-		.where(timestamp_condition)
 		.orderby(sle.posting_date)
 		.orderby(sle.posting_time)
 		.orderby(sle.creation)
-	).run(as_dict=True)
+	)
+	if timestamp_condition is not None:
+		query = query.where(timestamp_condition)
+
+	return query.run(as_dict=True)
+
+
+def get_inflow_rate(inflow, item_code, warehouse, batch_no):
+	if inflow.voucher_type == "Stock Reconciliation":
+		return flt(
+			frappe.db.get_value("Stock Reconciliation Item", inflow.voucher_detail_no, "valuation_rate")
+		)
+
+	rate = flt(inflow.incoming_rate)
+	if not rate and flt(inflow.stock_value_difference):
+		rate = flt(inflow.stock_value_difference) / flt(inflow.actual_qty)
+
+	return rate or get_transfer_source_rate(inflow, item_code, warehouse, batch_no)
+
+
+def get_batch_average_inflow_rate(
+	item_code, warehouse, batch_no, posting_date, posting_time, creation=None
+):
+	"""Qty weighted rate of the inflows before the given time, counted from the last reconciliation"""
+	sle = frappe.qb.DocType("Stock Ledger Entry")
+	inflows = get_batch_inflows(
+		item_code,
+		warehouse,
+		batch_no,
+		get_batch_timestamp_condition(sle, posting_date, posting_time, creation),
+	)
 
 	last_reco = max(
 		(i for i, inflow in enumerate(inflows) if inflow.voucher_type == "Stock Reconciliation"),
 		default=0,
 	)
 
-	for inflow in inflows[last_reco:] + inflows[:last_reco]:
-		if inflow.voucher_type == "Stock Reconciliation":
-			rate = flt(
-				frappe.db.get_value(
-					"Stock Reconciliation Item", inflow.voucher_detail_no, "valuation_rate"
-				)
-			)
-		else:
-			rate = flt(inflow.incoming_rate)
-			if not rate and flt(inflow.stock_value_difference):
-				rate = flt(inflow.stock_value_difference) / flt(inflow.actual_qty)
-			if not rate:
-				rate = get_transfer_source_rate(inflow, item_code, warehouse, batch_no)
+	total_qty = total_value = 0.0
+	for inflow in inflows[last_reco:]:
+		rate = get_inflow_rate(inflow, item_code, warehouse, batch_no)
+		if rate:
+			total_qty += flt(inflow.actual_qty)
+			total_value += flt(inflow.actual_qty) * rate
+
+	if total_qty:
+		return total_value / total_qty
+
+
+def get_batch_first_inflow_rate(item_code, warehouse, batch_no):
+	for inflow in get_batch_inflows(item_code, warehouse, batch_no):
+		rate = get_inflow_rate(inflow, item_code, warehouse, batch_no)
 		if rate:
 			return rate
 
